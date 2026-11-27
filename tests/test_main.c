@@ -1,0 +1,545 @@
+/* SPDX-License-Identifier: MIT */
+/* BeepBoop's host tests: the firmware's own code on a pretend FM-1, driven like a four-year-old would drive it.
+ *
+ *   build/host/bbtest [shots-dir]   runs every test; with a directory, also saves the screens (PPM) and a few sounds (WAV)
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "bb.h"
+#include "host.h"
+
+static int fails, checks;
+static const char *shots;
+#define CHECK(cond, ...)                         \
+  do {                                           \
+    checks++;                                    \
+    if (!(cond)) {                               \
+      fails++;                                   \
+      fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+      fprintf(stderr, __VA_ARGS__);              \
+      fprintf(stderr, "\n");                     \
+    }                                            \
+  } while (0)
+
+static void shot(const char *name) {
+  char p[512];
+  if (!shots) {
+    return;
+  }
+  sim_ms(120); /* the stage draws every 40 ms */
+  snprintf(p, sizeof p, "%s/%s.ppm", shots, name);
+  host_screenshot(p);
+}
+
+static void tap_key(int k, int ms) {
+  host_key(k, 1);
+  sim_ms((uint32_t)ms);
+  host_key(k, 0);
+  sim_ms(20);
+}
+
+static void tap_button(int b) {
+  host_button(b, 1);
+  sim_ms(30);
+  host_button(b, 0);
+  sim_ms(30);
+}
+
+static void calm(void) { /* HOME until calm (a second HOME would sweep the loop: only if needed) */
+  tap_button(BTN_HOME);
+  sim_ms(400);
+}
+
+static int32_t level_while(int k, int ms) {
+  int32_t peak;
+  host_audio_reset();
+  host_key(k, 1);
+  sim_ms((uint32_t)ms);
+  peak = host_audio.peak_raw;
+  host_key(k, 0);
+  sim_ms(300);
+  return peak;
+}
+
+/* ---- the music theory */
+static void test_scales(void) {
+  int m, n;
+  P.root = 0;
+  P.mood = MOOD_HAPPY;
+  CHECK(snap(60) == 60, "C stays C");
+  CHECK(snap(65) == 64, "F borrows E (nearest, ties down): got %d", snap(65));
+  CHECK(snap(71) == 72, "B borrows C: got %d", snap(71));
+  CHECK(snap(61) == 60, "C# borrows C (tie goes down): got %d", snap(61));
+  CHECK(scale_step(60, 2) == 64, "two steps up from C is E: got %d", scale_step(60, 2));
+  CHECK(scale_step(60, -1) == 57, "one step down from C is A: got %d", scale_step(60, -1));
+  CHECK(nearest_root(62) == 60 && nearest_root(67) == 72, "nearest root");
+  for (m = 0; m < MOOD_COUNT; m++) { /* every key, in every mood, sounds a note of the scale */
+    P.mood = (uint8_t)m;
+    for (n = 30; n < 100; n++) {
+      CHECK(in_scale(snap(n)), "mood %d note %d snaps into the scale", m, n);
+      CHECK(abs(snap(n) - n) <= 2, "mood %d note %d snaps nearby", m, n);
+    }
+  }
+  P.mood = MOOD_ALL;
+  CHECK(snap(61) == 61, "all the notes: C# is C#");
+  P.mood = MOOD_HAPPY;
+  CHECK(pc_color(0) != pc_color(2) && pc_color(0) == pc_color(12), "colours by pitch class");
+}
+
+/* ---- every friend sings, and never too loud */
+static void test_friends(void) {
+  int f;
+  int32_t cap = (int32_t)((32767u * P.vol_cap) >> 12);
+  for (f = 0; f < FR_COUNT; f++) {
+    int32_t peak;
+    G.friend_ = (uint8_t)f;
+    peak = level_while(7 + 2, 400); /* D4 */
+    CHECK(peak > 1500, "friend %d is heard (peak %d)", f, peak);
+    CHECK(peak <= cap, "friend %d stays under the ceiling (%d > %d)", f, peak, cap);
+  }
+  G.friend_ = FR_KITTY;
+}
+
+static void test_mash_is_safe(void) { /* everything on, every key, every friend: never above the ceiling */
+  int k, f;
+  int32_t cap;
+  P.vol_cap = 2458;
+  cap = (int32_t)((32767u * P.vol_cap) >> 12);
+  G.harmony = 1, P.echo = 7, P.bright = 7, P.wobble = 7, P.length = 7, P.drone = DRONE_HUM, P.magic = MAGIC_SPACE;
+  tap_button(BTN_PLAY);
+  host_audio_reset();
+  for (f = 0; f < FR_COUNT; f++) {
+    G.friend_ = (uint8_t)f;
+    for (k = 0; k < NKEYS; k++) {
+      host_key(k, 1);
+    }
+    sim_ms(500);
+    for (k = 0; k < NKEYS; k++) {
+      host_key(k, 0);
+    }
+    sim_ms(100);
+  }
+  CHECK(host_audio.peak_raw <= cap, "mashing everything stays under the ceiling (%d > %d)", host_audio.peak_raw, cap);
+  CHECK(host_audio.peak_raw > cap / 2, "and it is not silent (%d)", host_audio.peak_raw);
+  G.friend_ = FR_KITTY;
+  calm();
+  CHECK(!G.harmony && P.drone == DRONE_OFF && P.magic == MAGIC_OFF && P.echo == 2 && !S.band, "HOME tidies everything up");
+}
+
+static void test_ceiling_follows_grownup(void) {
+  int32_t loud, quiet;
+  int k;
+  G.harmony = 1;
+  host_audio_reset();
+  for (k = 0; k < NKEYS; k++) {
+    host_key(k, 1);
+  }
+  sim_ms(300);
+  loud = host_audio.peak_raw;
+  for (k = 0; k < NKEYS; k++) {
+    host_key(k, 0);
+  }
+  sim_ms(600);
+  P.vol_cap = 1024; /* 25 % */
+  host_audio_reset();
+  for (k = 0; k < NKEYS; k++) {
+    host_key(k, 1);
+  }
+  sim_ms(300);
+  quiet = host_audio.peak_raw;
+  for (k = 0; k < NKEYS; k++) {
+    host_key(k, 0);
+  }
+  sim_ms(600);
+  CHECK(quiet <= 8192 && quiet < loud, "a lower ceiling is quieter (%d, then %d)", loud, quiet);
+  P.vol_cap = 2458;
+  G.harmony = 0;
+}
+
+static void test_volume_floor(void) { /* MASTER all the way down still whispers */
+  host_master(0);
+  sim_ms(50);
+  CHECK(master_knob() == 0, "master at zero");
+  host_master(700);
+}
+
+/* ---- the knobs: clamped, with a card */
+static void test_knobs(void) {
+  int i;
+  for (i = 0; i < 20; i++) {
+    host_turn(ENC_KNOB1, 1);
+    sim_ms(20);
+  }
+  CHECK(P.wobble == KNOB_STEPS - 1, "wobble stops at the top (%d)", P.wobble);
+  for (i = 0; i < 20; i++) {
+    host_turn(ENC_KNOB1, -1);
+    sim_ms(20);
+  }
+  CHECK(P.wobble == 0, "and at the bottom");
+  for (i = 0; i < 20; i++) {
+    host_turn(ENC_SELECT, 1);
+    sim_ms(20);
+  }
+  CHECK(P.tempo == 160, "the rabbit: 160 BPM (%d)", P.tempo);
+  for (i = 0; i < 20; i++) {
+    host_turn(ENC_SELECT, -1);
+    sim_ms(20);
+  }
+  CHECK(P.tempo == 70, "the snail: 70 BPM (%d)", P.tempo);
+  host_turn(ENC_SELECT, 4);
+  sim_ms(20);
+  host_turn(ENC_PRESETS, -1); /* friends go round */
+  sim_ms(50);
+  CHECK(G.friend_ == FR_MONKEY, "PRESETS goes round: kitty, back to the monkey (%d)", G.friend_);
+  host_turn(ENC_PRESETS, 1);
+  sim_ms(50);
+  CHECK(G.friend_ == FR_KITTY, "and forward again");
+}
+
+/* ---- the lights show the scale */
+static void test_lights(void) {
+  int k;
+  P.mood = MOOD_HAPPY;
+  sim_ms(20);
+  for (k = 0; k < NKEYS; k++) {
+    int pc = KEY_NOTE(k) % 12, want = pc == 0 || pc == 2 || pc == 4 || pc == 7 || pc == 9;
+    CHECK(((host_led_keys >> k) & 1u) == (uint32_t)want, "key %d lit only if in C major pentatonic", k);
+  }
+  tap_button(BTN_SEL); /* rainy: minor pentatonic, black keys light up */
+  CHECK(P.mood == MOOD_RAINY, "SCL: rainy");
+  sim_ms(20);
+  CHECK((host_led_keys >> 10) & 1u, "D#4 (E flat) lights up in rainy");
+  tap_button(BTN_SEL);
+  tap_button(BTN_SEL);
+  CHECK(P.mood == MOOD_HAPPY, "pentatonic only (the grown-up default): happy, rainy, spooky, happy (%d)", P.mood);
+}
+
+/* ---- the loop */
+static void test_loop(void) {
+  int k;
+  uint32_t ticks;
+  calm();
+  P.tempo = 120;
+  tap_button(BTN_REC);
+  CHECK(S.recording && S.band, "REC records, and starts the band");
+  CHECK(L.len == 2 * 4 * 24, "two bars of 4/4: %d ticks", L.len);
+  for (k = 0; k < 4; k++) { /* four notes, one a beat */
+    tap_key(9 + k * 2, 200);
+    sim_ms(280);
+  }
+  sim_ms(4200);
+  CHECK(!S.recording, "a layer is one time round");
+  CHECK(L.n >= 4, "the notes are in the loop (%d)", L.n);
+  CHECK(S.layers == 1, "one layer");
+  CHECK(G.unsaved, "and it wants saving (SAVE lights up)");
+  /* it plays back */
+  ticks = S.ticks;
+  host_audio_reset();
+  sim_ms(2000);
+  CHECK(S.ticks > ticks + 70, "the clock runs (%u)", S.ticks - ticks);
+  CHECK(host_audio.peak_raw > 1000, "the loop plays (%d)", host_audio.peak_raw);
+  /* five layers: the first falls off */
+  for (k = 0; k < 4; k++) {
+    tap_button(BTN_REC);
+    tap_key(14 + k, 150);
+    sim_ms(4300);
+  }
+  CHECK(S.layers == LOOP_LAYERS, "four layers at most (%d)", S.layers);
+  shot("loop");
+  /* HOME: shh; HOME again: swept away */
+  calm();
+  CHECK(!S.band && L.n > 0, "HOME stops the band, keeps the loop");
+  tap_button(BTN_HOME);
+  sim_ms(50);
+  CHECK(L.n == 0 && L.len == 0, "HOME again sweeps the loop away");
+}
+
+static void test_drums_loop(void) {
+  G.friend_ = FR_MONKEY;
+  tap_button(BTN_REC);
+  tap_key(0, 50);
+  sim_ms(450);
+  tap_key(9, 50);
+  sim_ms(4200);
+  CHECK(L.n >= 2 && L.ev[0].patch == PATCH_DRUM, "the monkey's drums go into the loop (n %d len %d patch %d layers %d)", L.n, L.len, L.ev[0].patch, S.layers);
+  G.friend_ = FR_KITTY;
+  calm();
+  tap_button(BTN_HOME);
+}
+
+/* ---- the Echo buddy */
+static void test_echo(void) {
+  int saw = 0;
+  calm();
+  tap_button(BTN_SEQ);
+  CHECK(P.echo_buddy, "SEQ: the Echo buddy");
+  tap_key(14, 200);
+  tap_key(11, 200);
+  tap_key(14, 200);
+  host_audio_reset();
+  {
+    int i;
+    for (i = 0; i < 300; i++) {
+      sim_ms(10);
+      saw |= S.echo;
+    }
+  }
+  CHECK(saw, "the buddy sings it back after a moment of quiet");
+  CHECK(host_audio.peak_raw > 1000, "and it is heard (%d)", host_audio.peak_raw);
+  shot("echo");
+  tap_button(BTN_SEQ);
+}
+
+/* ---- Find-the-note */
+static void test_game(void) {
+  int k, target;
+  calm();
+  tap_button(BTN_EDIT);
+  CHECK(G.game && G.game_target, "EDIT: the bell rings a note (%d)", G.game_target);
+  target = G.game_target;
+  for (k = 0; k < NKEYS && snap(KEY_NOTE(k)) % 12 == target % 12; k++) {
+  }
+  tap_key(k, 100); /* a miss is just a note */
+  CHECK(!G.game_won, "a miss is not a win");
+  for (k = 0; k < NKEYS; k++) { /* find it */
+    if (snap(KEY_NOTE(k)) % 12 == target % 12) {
+      break;
+    }
+  }
+  tap_key(k, 100);
+  CHECK(G.game_won, "found it (key %d for note %d)", k, target);
+  shot("game_found");
+  sim_ms(2000);
+  CHECK(!G.game_won && G.game_target, "and the next one rings");
+  for (k = 0; k < NKEYS && snap(KEY_NOTE(k)) % 12 == G.game_target % 12; k++) {
+  }
+  tap_key(k, 100);
+  tap_key(k, 100);
+  tap_key(k, 100);
+  CHECK(G.game_hint && G.invite_key >= 0, "three misses: the key to find glows");
+  shot("game");
+  tap_button(BTN_EDIT);
+  CHECK(!G.game, "EDIT again: no more game");
+}
+
+/* ---- the grown-up gate */
+static void test_grownup(void) {
+  calm();
+  host_button(BTN_HOME, 1);
+  host_button(BTN_GLO, 1);
+  sim_ms(1500);
+  host_button(BTN_HOME, 0);
+  host_button(BTN_GLO, 0);
+  sim_ms(50);
+  CHECK(!G.grownup, "a short hold of HOME + GLO does nothing");
+  calm();
+  if (G.harmony) {
+    tap_button(BTN_GLO);
+  }
+  host_button(BTN_HOME, 1);
+  host_button(BTN_GLO, 1);
+  sim_ms(3200);
+  host_button(BTN_HOME, 0);
+  host_button(BTN_GLO, 0);
+  sim_ms(50);
+  CHECK(G.grownup, "HOME + GLO held 3 s opens the grown-up page");
+  shot("grownup");
+  host_turn(ENC_KNOB1, -1); /* LOUDEST: down a step */
+  sim_ms(50);
+  CHECK(P.vol_cap < 2458, "the ceiling comes down (%d)", P.vol_cap);
+  host_turn(ENC_SELECT, 1); /* SCALES: open them all */
+  sim_ms(20);
+  host_turn(ENC_KNOB1, 2);
+  sim_ms(20);
+  host_turn(ENC_KNOB1, 1);
+  sim_ms(20);
+  CHECK(G.gu_moods == 2, "all scales (%d)", G.gu_moods);
+  tap_button(BTN_HOME);
+  CHECK(!G.grownup, "HOME: back to playing");
+  {
+    int i;
+    for (i = 0; i < 7; i++) {
+      tap_button(BTN_SEL);
+    }
+    CHECK(P.mood == MOOD_ALL, "now SCL reaches all the notes (%d)", P.mood);
+    tap_button(BTN_SEL);
+    CHECK(P.mood == MOOD_HAPPY, "and round to happy");
+  }
+}
+
+/* ---- saved for next time */
+static void test_save_load(void) {
+  calm();
+  tap_button(BTN_REC);
+  tap_key(9, 200);
+  sim_ms(4500);
+  P.drummer = DR_WALTZ;
+  G.friend_ = FR_BUNNY;
+  tap_button(BTN_SAVE);
+  CHECK(!G.unsaved, "SAVE keeps it");
+  {
+    uint16_t n = L.n, len = L.len;
+    L.n = 0, L.len = 0, G.friend_ = FR_KITTY, P.drummer = DR_STEADY;
+    setup(); /* the next morning */
+    sim_ms(100);
+    CHECK(L.n == n && L.len == len, "the song is back (%d of %d events)", L.n, n);
+    CHECK(G.friend_ == FR_BUNNY && P.drummer == DR_WALTZ, "and the friend and the drummer");
+    CHECK(P.vol_cap < 2458, "and the grown-up's ceiling");
+  }
+  tap_button(BTN_PLAY);
+  host_audio_reset();
+  sim_ms(3000);
+  CHECK(host_audio.peak_raw > 500, "PLAY plays it");
+  calm();
+}
+
+/* ---- sleep, and waking up */
+static void test_sleep(void) {
+  calm();
+  sim_ms(21000);
+  CHECK(G.idle_invite && G.invite_key >= 0, "after a while a key glows: come and play");
+  shot("invite");
+  sim_ms(10u * 60u * 1000u);
+  CHECK(G.asleep, "after the sleep time, the friend sleeps");
+  shot("asleep");
+  tap_key(9, 100);
+  CHECK(!G.asleep, "a key wakes them up");
+}
+
+/* ---- pictures of everything, for the docs */
+static void pictures(void) {
+  int i;
+  if (!shots) {
+    return;
+  }
+  calm();
+  G.friend_ = FR_KITTY;
+  shot("home");
+  for (i = 0; i < FR_COUNT; i++) {
+    char n[32];
+    G.friend_ = (uint8_t)i;
+    host_key(9, 1);
+    host_key(14, 1);
+    sim_ms(100);
+    snprintf(n, sizeof n, "friend_%d", i);
+    shot(n);
+    host_key(9, 0);
+    host_key(14, 0);
+    sim_ms(200);
+  }
+  G.friend_ = FR_KITTY;
+  for (i = 0; i < MOOD_COUNT; i++) {
+    char n[32];
+    P.mood = (uint8_t)i;
+    tap_key(9, 80);
+    tap_key(16, 80);
+    snprintf(n, sizeof n, "mood_%d", i);
+    shot(n);
+  }
+  P.mood = MOOD_HAPPY;
+  for (i = 1; i < MAGIC_COUNT; i++) {
+    char n[32];
+    P.magic = (uint8_t)i;
+    tap_key(12, 80);
+    snprintf(n, sizeof n, "magic_%d", i);
+    shot(n);
+  }
+  P.magic = 0;
+  host_turn(ENC_SELECT, 1);
+  sim_ms(60);
+  shot("card_speed");
+  host_turn(ENC_ALGORITHM, 3);
+  sim_ms(60);
+  shot("card_drummer");
+  host_turn(ENC_KNOB1, 3);
+  sim_ms(60);
+  shot("card_wobble");
+  host_turn(ENC_KNOB2, 2);
+  sim_ms(60);
+  shot("card_bright");
+  host_turn(ENC_KNOB3, 3);
+  sim_ms(60);
+  shot("card_echo");
+  host_turn(ENC_KNOB4, 2);
+  sim_ms(60);
+  shot("card_long");
+  tap_button(BTN_OCT_DOWN);
+  shot("card_octave");
+  tap_button(BTN_GLO);
+  sim_ms(1700);
+  tap_key(9, 120);
+  shot("harmony");
+  tap_button(BTN_ENV);
+  shot("card_drone");
+  tap_button(BTN_ARP);
+  host_key(9, 1);
+  sim_ms(1700);
+  shot("arp");
+  host_key(9, 0);
+  tap_button(BTN_PLAY);
+  sim_ms(1700);
+  shot("band");
+  calm();
+  calm();
+}
+
+static void sounds(void) {
+  char p[512];
+  int f, k;
+  static const int MELODY[] = {14, 11, 14, 11, 16, 14, 11, 9, 7};
+  if (!shots) {
+    return;
+  }
+  calm();
+  for (f = 0; f < FR_COUNT; f++) {
+    G.friend_ = (uint8_t)f;
+    snprintf(p, sizeof p, "%s/friend_%d.wav", shots, f);
+    host_wav_start(p);
+    for (k = 0; k < (int)(sizeof MELODY / sizeof MELODY[0]); k++) {
+      tap_key(MELODY[k], 230);
+      sim_ms(40);
+    }
+    sim_ms(900);
+    host_wav_stop();
+  }
+  G.friend_ = FR_KITTY;
+  for (f = 0; f < DR_COUNT; f++) {
+    P.drummer = (uint8_t)f;
+    snprintf(p, sizeof p, "%s/groove_%d.wav", shots, f);
+    host_wav_start(p);
+    tap_button(BTN_PLAY);
+    sim_ms(4000);
+    tap_button(BTN_PLAY);
+    sim_ms(300);
+    host_wav_stop();
+  }
+  P.drummer = DR_STEADY;
+}
+
+int main(int argc, char **argv) {
+  shots = argc > 1 ? argv[1] : 0;
+  host_forget_settings();
+  host_boot();
+  sim_ms(1500);
+  CHECK(G.friend_ == FR_KITTY && P.mood == MOOD_HAPPY && P.tempo == 110, "it starts calm: kitty, happy, 110 BPM");
+  test_scales();
+  test_volume_floor();
+  test_friends();
+  test_mash_is_safe();
+  test_ceiling_follows_grownup();
+  test_knobs();
+  test_lights();
+  test_loop();
+  test_drums_loop();
+  test_echo();
+  test_game();
+  test_grownup();
+  test_save_load();
+  pictures();
+  sounds();
+  test_sleep();
+  printf("%d checks, %d failed\n", checks, fails);
+  return fails ? 1 : 0;
+}

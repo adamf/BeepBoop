@@ -1,2 +1,127 @@
 # BeepBoop
-M-VAVE FM-1 firmware for kids
+
+**A real instrument for a four-year-old**: firmware for the [M-VAVE FM-1](https://www.m-vave.com/product?id=fm-1)
+pocket synthesizer.
+
+Every key, knob and button does something you can hear *and* see at once. The keys stay where a piano has them and play
+their real pitch, but keys outside the scale go dark and borrow the nearest lit note, so there are no wrong notes. Ten
+animal friends sing with real synthesis. A drum called Boom keeps the beat. Your own playing becomes a loop. A parrot
+sings your tune back to you. Nothing is canned: every note comes from the child's hands.
+
+![A tour of BeepBoop's screens](docs/img/tour.png)
+
+## What does what
+
+| | For the child | Under the hood |
+| --- | --- | --- |
+| **Keys** | play the friend | real pitch; dark keys borrow the nearest lit note (Orff "bars off") |
+| **OCT− / OCT+** | bigger friend / smaller friend | octave down / up |
+| **MASTER** | louder / softer | volume, from a whisper to the grown-up's ceiling |
+| **SELECT** | snail … rabbit | tempo 70–160 BPM |
+| **PRESETS** | who's singing | 10 friends: kitty (music box), frog (marimba), bird (flute), bear (tuba), robot (chip), ghost (theremin), whale (pad), bunny (plucked string), elephant (organ), monkey (drums) |
+| **ALGORITHM** | Boom's hat | 8 grooves, including a waltz in 3/4 |
+| **KNOB1–4** | wobble · bright · echo · long | vibrato · tone · ping-pong echo · decay and release |
+| **PLAY** | the band | drums + loop |
+| **REC** | make a loop | record a layer (up to 4; with a 5th, the oldest falls off) |
+| **HOME** | shh! | everything back to calm; again: sweep the loop away |
+| **SAVE** | keep my song | loop + settings to flash |
+| **ARP** | bouncy | arpeggiator |
+| **SEQ** | Echo buddy | call and response: the parrot sings your phrase back, or answers it |
+| **FX** | magic | robot · bubbles · space |
+| **SCL** | mood | scale and world: happy, rainy, spooky (+ more if a grown-up opens them) |
+| **ENV** | hum | drone (bordun), then rocking, then off |
+| **LFO** | slide | glide between notes |
+| **EDIT** | find the note | the bell rings a note, you find it on the keys. No score, no buzzer |
+| **GLO** | friends sing too | every note becomes a chord |
+| **HOME + GLO for 3 s** | (grown-ups only) | volume ceiling, scales, key, loop timing, loop length, sleep, MIDI out, erase song |
+
+Lit keys show the scale. Each toggle button lights while it's on. The strip across the top of the screen shows the four
+knobs in the same order as on the panel, with how far each is turned.
+
+The ideas, and the research behind them, are in [docs/DESIGN.md](docs/DESIGN.md). The research briefs are in
+[docs/research/](docs/research/): Montessori, Orff, Kodály and Gordon in `pedagogy.md`; interaction design for 3–5-year-olds
+and toy safety limits in `kid-ux.md`; the FM-1, its SDKs and the other kids' firmwares in `platform.md`.
+
+## Try it
+
+The browser emulator runs the same C code compiled to WebAssembly. Use your computer keys as the FM-1's keys
+(Z X C V … for the white keys, S D F … for the black ones) and drag or scroll the knobs.
+
+```sh
+python3 tools/build.py --web                      # the emulator, with any clang that has the wasm32 target
+python3 -m http.server -d build/web 8000          # then open http://localhost:8000 and press "Switch on"
+```
+
+With Docker, `./fm1 dev` does both and rebuilds when you save.
+
+## Build the firmware
+
+The FM-1 build needs JieLi's pi32v2 toolchain (Linux x86-64). The [foma](https://github.com/konsumer/foma) Docker image
+has it:
+
+```sh
+./fm1 build        # build/beepboop-0.1.fwsc
+```
+
+GitHub Actions runs the same build on every push. On `main` it also publishes the emulator and installer to GitHub
+Pages, and a `v*` tag makes a release with the `.fwsc`.
+
+## Install
+
+1. Open the built page (Pages, or `./fm1 dev`) in Chrome or Edge and use the **Install** tab, or run
+   `./fm1 flash build/web/firmware.fwsc`.
+2. Your FM-1 should be on M-VAVE's V15 firmware first, as for every community firmware.
+3. **Back to stock:** the **Rescue** tab installs M-VAVE's V15, or use M-VAVE's own updater.
+4. **If it won't start:** hold **OCT−** while switching it on (the USB rescue), then install again.
+
+> **Installing custom firmware is at your own risk.** FM-1s sold since autumn 2026 have a different flash chip; foma's
+> platform accepts it, but read the [awesome-fm-1 recovery notes](https://github.com/cicloid/awesome-fm-1) before you
+> flash anything. Please check that the package identity in `firmware.json` (`FM-1_44`) isn't taken on the
+> [FM-1 Firmware Hub](https://thefirmwarehub.com/) before you share builds.
+
+**For grown-ups:** set **LOUDEST** on the grown-up page (HOME + GLO, 3 s) before handing it over, especially with
+headphones. The default is 60 %. Toy standards allow 80–85 dB(A) for table-top toys; aim lower for headphones (WHO:
+75 dB(A) for children).
+
+## Develop
+
+```
+src/           BeepBoop (MIT)
+  main.c       the panel: keys, knobs, buttons, games, lights, the grown-up page, saving
+  synth.c      the sound and the timing: voices, drums, effects, limiter, band, loop, arpeggio, echo, drone
+  music.c      scales and snapping, colours, the monkey's drums, the grooves
+  scene.c      the screen: worlds, friends, Boom, bubbles, cards, the legend, the keys
+  gfx.c        shapes (integers only)
+  tables.h     lookup tables (tools/gen_tables.py)
+platform/      foma (GPL-3.0): Felucca's FM-1 platform, the emulator side, the API (platform/fm1.h)
+tests/         the firmware on a pretend FM-1: scenarios, sanitizers, pictures and sounds
+web/           the emulator, installer and rescue page (foma's)
+```
+
+```sh
+tests/run_tests.sh           # 1200+ checks under ASan/UBSan, then the emulator build
+tests/run_tests.sh --shots   # also every screen (PNG) and every friend and groove (WAV) into build/shots
+```
+
+The tests drive the real `setup()` / `loop()` / `audio()` the way a child would. They check:
+
+- every key in every mood lands in the scale
+- every friend is heard
+- mashing all 27 keys with everything on stays under the volume ceiling
+- the knobs clamp
+- loops record, layer and fall off
+- the Echo buddy answers
+- Find-the-note works and hints
+- HOME tidies, and the grown-up gate holds
+- songs survive a power cycle
+- the friend sleeps and wakes
+
+**The chip's rules:** integers only (no FPU), no 64-bit division, `audio()` short and never touching flash or the screen.
+See [foma's README](https://github.com/konsumer/foma#the-rules-of-the-chip).
+
+## License
+
+BeepBoop's own code (`src/`, `tests/`, `tools/gen_tables.py`, `tools/ppm2png.py`, `docs/`) is MIT. The platform it builds
+on is GPL-3.0-only, so **the firmware you build is GPL-3.0-only**. See [LICENSING.md](LICENSING.md).
+
+"M-VAVE" and "FM-1" are trademarks of their owners. This project is not made or endorsed by them.
