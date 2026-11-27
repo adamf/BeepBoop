@@ -200,7 +200,8 @@ enum { C_NOTE_ON,  /* tag, note, patch, flags, gate_ms (0: until C_NOTE_OFF) */
        C_BAND,     /* note: 1 start, 0 stop */
        C_REC,      /* record a layer */
        C_CLEAR,    /* clear the loop */
-       C_LOOP_SET  /* the loop was loaded from flash (L is filled): play it */
+       C_LOOP_SET, /* the loop was loaded from flash (L is filled): play it */
+       C_PREVIEW   /* a bar of the groove with the band stopped (SELECT, ALGORITHM) */
 };
 #define F_PRIMARY 1u   /* the key's own note (not a harmony note) */
 #define F_LIVE 2u      /* played by the child: may be recorded, arpeggiated, echoed */
@@ -241,6 +242,7 @@ extern params_t P;
 /* ---- the status: audio() writes, loop() reads */
 typedef struct {
   volatile uint8_t band;      /* drums + loop playing */
+  volatile uint8_t preview;   /* a bar of the groove playing on its own */
   volatile uint8_t clock;     /* time running (band, arpeggio or rocking drone) */
   volatile uint8_t recording; /* a layer is being recorded */
   volatile uint8_t layers;    /* 0..LOOP_LAYERS */
@@ -264,7 +266,7 @@ typedef struct {
   uint8_t len;    /* ticks */
   uint8_t layer;  /* recording number (oldest layers fall off) */
   uint8_t open;   /* still held while recording: the tag + 1 */
-  uint8_t pad;
+  uint8_t pad;    /* a drum: its semitones (OCT), signed */
   uint32_t born; /* tick it was recorded (a fresh note waits for the next time round) */
 } loop_ev_t;
 typedef struct {

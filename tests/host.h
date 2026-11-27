@@ -25,5 +25,9 @@ void host_wav_start(const char *path);
 void host_wav_stop(void);
 void host_forget_settings(void);
 uint16_t host_pixel(int x, int y);
+void host_capture_start(int32_t *buf, uint32_t max); /* the app's sound (L + R, before MASTER) */
+uint32_t host_capture_stop(void);
+void synth_test_reset(uint32_t seed);
+void host_sync(void);
 
 #endif

@@ -1381,7 +1381,8 @@ static void draw_stage(int steps) {
     }
   }
   /* Boom, bottom left: asleep until PLAY */
-  draw_boom(P.drummer, 34, STAGE_Y + STAGE_H - 30, 34, S.band, now < boom_until || (S.band && now - beat_at < 120));
+  draw_boom(P.drummer, 34, STAGE_Y + STAGE_H - 30, 34, S.band || S.preview,
+            now < boom_until || ((S.band || S.preview) && now - beat_at < 120));
   /* the band: the friends in the loop */
   band_update();
   for (i = 0; i < band_n && L.n; i++) {

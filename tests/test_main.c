@@ -369,6 +369,116 @@ static void test_regressions(void) {
   tap_button(BTN_HOME);
 }
 
+/* ---- every knob and button changes what every friend sounds like. The same phrase (two notes) from the same start,
+ * with a control one way and the other: the sound must change audibly (by at least a tenth, sample for sample) */
+#define CAPN (44100u * 2u)
+static int32_t cap_a[CAPN], cap_b[CAPN];
+
+static uint32_t phrase(int32_t *buf) {
+  sim_ms(30); /* (what was pending goes first) */
+  synth_test_reset(12345u);
+  host_sync();
+  host_capture_start(buf, CAPN);
+  host_key(7, 1);
+  sim_ms(150);
+  host_key(7, 0);
+  sim_ms(20);
+  host_key(11, 1);
+  sim_ms(300);
+  host_key(11, 0);
+  sim_ms(500);
+  return host_capture_stop();
+}
+
+static double change(const int32_t *a, const int32_t *b, uint32_t n) {
+  double sa = 0, sd = 0;
+  uint32_t i;
+  for (i = 0; i < n; i++) {
+    sa += a[i] < 0 ? -a[i] : a[i];
+    sd += a[i] > b[i] ? a[i] - b[i] : b[i] - a[i];
+  }
+  return sa > 0 ? sd / sa : 0;
+}
+
+enum { CT_OCT, CT_WOBBLE, CT_BRIGHT, CT_ECHO, CT_LONG, CT_ARP, CT_SLIDE, CT_FRIENDS, CT_ROBOT, CT_BUBBLES, CT_SPACE, CT_MOOD, CT_HUM, CT_COUNT };
+static const char *const CT_NAME[CT_COUNT] = {"OCT", "wobble", "bright", "echo", "long", "ARP", "slide", "friends",
+                                              "robot", "bubbles", "space", "mood", "hum"};
+
+static void control(int c, int on) {
+  switch (c) {
+    case CT_OCT: G.octave = (int8_t)(on ? 1 : 0); break;
+    case CT_WOBBLE: P.wobble = (uint8_t)(on ? 7 : 0); break;
+    case CT_BRIGHT: P.bright = (uint8_t)(on ? 7 : 0); break;
+    case CT_ECHO: P.echo = (uint8_t)(on ? 7 : 0); break;
+    case CT_LONG: P.length = (uint8_t)(on ? 7 : 0); break;
+    case CT_ARP: P.arp = (uint8_t)on; break;
+    case CT_SLIDE: P.slide = (uint8_t)on; break;
+    case CT_FRIENDS: G.harmony = (uint8_t)on; break;
+    case CT_ROBOT: P.magic = (uint8_t)(on ? MAGIC_ROBOT : MAGIC_OFF); break;
+    case CT_BUBBLES: P.magic = (uint8_t)(on ? MAGIC_BUBBLES : MAGIC_OFF); break;
+    case CT_SPACE: P.magic = (uint8_t)(on ? MAGIC_SPACE : MAGIC_OFF); break;
+    case CT_MOOD: P.mood = (uint8_t)(on ? MOOD_RAINY : MOOD_HAPPY); break;
+    case CT_HUM: P.drone = (uint8_t)(on ? DRONE_HUM : DRONE_OFF); break;
+  }
+}
+
+static void test_every_control(void) {
+  int f, c, quiet = 0;
+  calm();
+  tap_button(BTN_HOME); /* (no loop) */
+  for (f = 0; f < FR_COUNT; f++) {
+    G.friend_ = (uint8_t)f;
+    for (c = 0; c < CT_COUNT; c++) {
+      uint32_t n, m;
+      double d;
+      control(c, 0);
+      n = phrase(cap_a);
+      control(c, 1);
+      m = phrase(cap_b);
+      control(c, 0);
+      d = change(cap_a, cap_b, n < m ? n : m);
+      if (d < 0.10) {
+        quiet++;
+        fprintf(stderr, "  friend %d, %s: only %.3f\n", f, CT_NAME[c], d);
+      }
+    }
+  }
+  CHECK(!quiet, "every control changes every friend's sound (%d don't)", quiet);
+  P.wobble = 0, P.bright = 4, P.echo = 2, P.length = 4;
+  G.friend_ = FR_KITTY;
+  calm();
+}
+
+/* ---- the knobs that keep time can be heard with the band stopped; REC during a take queues another layer */
+static void test_time_knobs(void) {
+  calm();
+  tap_button(BTN_HOME);
+  host_audio_reset();
+  host_turn(ENC_SELECT, 1);
+  sim_ms(900);
+  CHECK(host_audio.peak_raw > 1500, "SELECT with the band stopped: a bar of the groove (%d)", host_audio.peak_raw);
+  sim_ms(2500);
+  host_audio_reset();
+  host_turn(ENC_ALGORITHM, 1);
+  sim_ms(900);
+  CHECK(host_audio.peak_raw > 1500, "ALGORITHM with the band stopped: a bar of the new groove (%d)", host_audio.peak_raw);
+  CHECK(!S.band, "and the band stays stopped");
+  sim_ms(3000);
+  host_turn(ENC_ALGORITHM, -1);
+  sim_ms(3000);
+  P.tempo = 120; /* (two bars: 4 s) */
+  tap_button(BTN_REC);
+  tap_key(9, 100);
+  tap_button(BTN_REC); /* again, during the take */
+  sim_ms(4400);
+  CHECK(S.recording && S.layers == 1, "REC during a take: another layer starts right after (layers %d)", S.layers);
+  sim_ms(4400);
+  CHECK(S.layers == 2, "two layers (%d)", S.layers);
+  P.tempo = 110;
+  calm();
+  tap_button(BTN_HOME);
+}
+
 /* ---- the lights show the scale */
 static void test_lights(void) {
   int k;
@@ -704,6 +814,8 @@ int main(int argc, char **argv) {
   test_switching();
   test_kits();
   test_regressions();
+  test_every_control();
+  test_time_knobs();
   test_lights();
   test_loop();
   test_drums_loop();

@@ -157,10 +157,21 @@ void host_wav_stop(void) {
   }
 }
 
+static int32_t *cap_buf;
+static uint32_t cap_max, cap_n;
+void host_capture_start(int32_t *buf, uint32_t max) { cap_buf = buf, cap_max = max, cap_n = 0; }
+uint32_t host_capture_stop(void) {
+  cap_buf = 0;
+  return cap_n;
+}
+
 static void audio_block(void) {
   uint32_t i, q12 = h_floor + ((((h_master * h_master) >> 8) * (4096u - h_floor)) >> 12);
   memset(blk, 0, sizeof blk);
   audio(blk, 256);
+  for (i = 0; cap_buf && i < 256u && cap_n < cap_max; i++) {
+    cap_buf[cap_n++] = blk[2u * i] + blk[2u * i + 1u];
+  }
   for (i = 0; i < 512u; i++) {
     int32_t raw = blk[i], v = (raw * (int32_t)q12) >> 12, a = raw < 0 ? -raw : raw;
     v = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
@@ -201,6 +212,7 @@ void host_boot(void) {
 }
 
 void host_audio_reset(void) { memset(&host_audio, 0, sizeof host_audio); }
+void host_sync(void) { owed = 0; } /* the audio blocks start now: the same timing every run */
 
 /* ---- pictures: the framebuffer as a PPM (tools/ppm2png.py makes PNGs) */
 void host_screenshot(const char *path) {

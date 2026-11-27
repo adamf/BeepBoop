@@ -19,28 +19,35 @@ sings your tune back to you. Nothing is canned: every note comes from the child'
 
 ## What does what
 
-| | For the child | Under the hood |
-| --- | --- | --- |
-| **Keys** | play the friend | real pitch; dark keys borrow the nearest lit note (Orff "bars off") |
-| **OCT− / OCT+** | bigger friend / smaller friend | octave down / up |
-| **MASTER** | louder / softer | volume, from a whisper to the grown-up's ceiling |
-| **SELECT** | snail … rabbit | tempo 70–160 BPM |
-| **PRESETS** | who's singing | 39 friends, round and round (below). The new friend slides in and says hello; keys you're holding change costume to the new voice; friends in the loop stand on stage as a band |
-| **ALGORITHM** | Boom's hat | 8 grooves, including a waltz in 3/4, each on its own kit, or on a drum friend's kit while one is singing |
-| **KNOB1–4** | wobble · bright · echo · long | vibrato · tone · ping-pong echo · decay and release |
-| **PLAY** | the band | drums + loop |
-| **REC** | make a loop | record a layer (up to 4; with a 5th, the oldest falls off) |
-| **HOME** | shh! | everything back to calm; again: sweep the loop away |
-| **SAVE** | keep my song | loop + settings to flash |
-| **ARP** | bouncy | arpeggiator |
-| **SEQ** | Echo buddy | call and response: the parrot sings your phrase back, or answers it |
-| **FX** | magic | robot · bubbles · space |
-| **SCL** | mood | scale and world: happy, rainy, spooky (+ more if a grown-up opens them) |
-| **ENV** | hum | drone (bordun), then rocking, then off |
-| **LFO** | slide | glide between notes |
-| **EDIT** | find the note | the bell rings a note, you find it on the keys. No score, no buzzer |
-| **GLO** | friends sing too | every note becomes a chord |
-| **HOME + GLO for 3 s** | (grown-ups only) | volume ceiling, scales, key, loop timing, loop length, sleep, MIDI out, erase song |
+Every knob and button changes the sound of every friend, and the tests check it.
+
+| | For the child | Under the hood | With a drum friend |
+| --- | --- | --- | --- |
+| **Keys** | play the friend | real pitch; dark keys borrow the nearest lit note (Orff "bars off") | every key a drum, big ones on the left |
+| **OCT− / OCT+** | bigger friend / smaller friend | octave down / up | bigger, lower drums / smaller, higher ones |
+| **MASTER** | louder / softer | volume, from a whisper to the grown-up's ceiling | |
+| **SELECT** | snail … rabbit | tempo 70–160 BPM; with the band stopped, a bar of the groove plays so you hear it | |
+| **PRESETS** | who's singing | 39 friends, round and round (below). The new friend slides in and says hello; keys you're holding change costume to the new voice; friends in the loop stand on stage as a band | |
+| **ALGORITHM** | Boom's hat | 8 grooves, including a waltz in 3/4, each on its own kit; with the band stopped, a bar plays | Boom plays this friend's kit |
+| **KNOB1** | wobble | vibrato (the guitar's string too) | wobbly drums |
+| **KNOB2** | bright | tone | darker or brighter drums |
+| **KNOB3** | echo | ping-pong echo in time with the tempo | |
+| **KNOB4** | long | decay and release | choked short or ringing on |
+| **PLAY** | the band | drums + loop | |
+| **REC** | make a loop | record a layer (up to 4; with a 5th, the oldest falls off). Pressed during a take: another layer straight after | |
+| **HOME** | shh! | everything back to calm; again: sweep the loop away | |
+| **SAVE** | keep my song | loop + settings to flash (only rewritten if something changed) | |
+| **ARP** | bouncy | arpeggiator | hold a drum: a roll |
+| **SEQ** | Echo buddy | call and response: the parrot sings your phrase back, or answers it | the parrot drums it back |
+| **FX** | magic | robot · bubbles · space | |
+| **SCL** | mood | scale and world: happy, rainy, spooky (+ more if a grown-up opens them) | tunes the drums: rainy lower, sunny higher |
+| **ENV** | hum | drone (bordun), then rocking, then off | |
+| **LFO** | slide | sustained sounds glide from note to note; struck and plucked ones scoop up into each note | pew: each hit drops in pitch |
+| **EDIT** | find the note | the bell rings a note, you find it on the keys. No score, no buzzer | (the bell needs notes: a melodic friend steps in) |
+| **GLO** | friends sing too | every note becomes a chord | a second drummer joins in (a flam) |
+| **HOME + GLO for 3 s** | (grown-ups only) | volume ceiling, scales, key, loop timing, loop length, sleep, MIDI out, erase song | |
+
+A knob at the end of its range bumps on the screen and makes a little "bonk".
 
 Lit keys show the scale. Each toggle button lights while it's on. The strip across the top of the screen shows the four
 knobs in the same order as on the panel, with how far each is turned.
@@ -135,6 +142,7 @@ The tests drive the real `setup()` / `loop()` / `audio()` the way a child would.
 
 - every key in every mood lands in the scale
 - every friend is heard, and every key of every drum kit
+- every knob and button audibly changes every friend's sound (13 controls x 39 friends, from the same start)
 - mashing all 27 keys with everything on stays under the volume ceiling
 - the knobs clamp
 - loops record, layer and fall off

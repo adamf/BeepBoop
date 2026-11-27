@@ -55,6 +55,8 @@ each decision is in [research/](research/).
 | **LFO** | Slide | Portamento: each note glides from the last | Roller skates |
 | **EDIT** | Find the note | The bell rings a note; find it. Starts with sol and mi, adds notes after successes. No score | A grey bell that takes the note's colour when found |
 | **GLO** | Friends sing too | Every note becomes a chord (a triad in the scale) | Two small friends join in |
+| **With a drum friend** | Everything still does something | OCT makes the drums bigger or smaller; Wobble wobbles them; Bright darkens or brightens them; Long chokes them or lets them ring; ARP rolls a held drum; Slide makes each hit drop ("pew"); Friends adds a second drummer (a flam); SCL tunes them to the mood | The keys show the kit's drum families in colour |
+| **The ends of a knob** | A bump | Clamped (except PRESETS) | The card shakes and a little "bonk" sounds |
 | **HOME + GLO, 3 s** | (grown-ups) | Loudest volume, scales, key, loop timing, loop length, sleep time, MIDI out, erase song | A text page |
 
 **What the lights mean**

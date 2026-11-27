@@ -189,13 +189,14 @@ typedef struct {
   uint8_t x; /* A_SAMPLE: the recording (SS_*); A_FORMANT: the vowel; A_PLUCK: how long the string rings */
 } patch_t;
 
-#define SMP(set, rel_, gain_) .alg = A_SAMPLE, .x = SS_##set, .dec = 31, .rel = rel_, .sus = 255, .cutoff = 28, .gain = gain_
+#define SMPC(set, rel_, gain_, cut_) .alg = A_SAMPLE, .x = SS_##set, .dec = 31, .rel = rel_, .sus = 255, .cutoff = cut_, .gain = gain_
+#define SMP(set, rel_, gain_) SMPC(set, rel_, gain_, 28)
 static const patch_t PATCH[PATCH_COUNT] = {
     [FR_KITTY] = {.alg = A_FM, .ratio2 = 8, .index = 300, .idx_t = 22, .dec = 25, .rel = 21, .cutoff = 27, .gain = 215},
     [FR_PENGUIN] = {SMP(PIANO, 16, 225)},
     [FR_FOX] = {.alg = A_FM3, .ratio2 = 2, .index = 200, .idx_sus = 30, .idx_t = 20, .ratio3 = 28, .index2 = 240, .idx2_t = 9,
                 .dec = 25, .rel = 16, .cutoff = 25, .gain = 225}, /* electric piano: a body and a tine */
-    [FR_OWL] = {SMP(HARPSI, 12, 225)},
+    [FR_OWL] = {SMPC(HARPSI, 12, 225, 25)},
     [FR_FROG] = {SMP(MARIMBA, 18, 225)},
     [FR_TURTLE] = {SMP(XYLO, 16, 225)},
     [FR_MOUSE] = {SMP(GLOCK, 20, 225)},
@@ -256,7 +257,8 @@ typedef struct {
 static voice_t voice[NV];
 static int16_t ks_buf[NV][KS_MAX] POOL;
 static uint32_t voice_age;
-static int slide_v = -1; /* the voice Slide is gliding */
+static int slide_v = -1;       /* the voice Slide is gliding */
+static int32_t slide_from = -1; /* the last note played (1/64 semitone): Slide scoops from it */
 
 static int length_shift(int t, int amount) { return CLAMP(t + ((int)P.length - 4) * amount, 0, 31); }
 
@@ -283,6 +285,21 @@ static void voice_ctrl(voice_t *v) {
     v->inc = pitch_inc(pm);
     v->inc2 = (uint32_t)(((uint64_t)v->inc * p->ratio2) >> 1);
     v->inc3 = (uint32_t)(((uint64_t)v->inc * p->ratio3) >> 1);
+  }
+  if (p->alg == A_PLUCK && v->ks_len) { /* the string's length follows the pitch: it can slide and wobble */
+    uint32_t len = v->inc ? 0xFFFFFFFFu / v->inc : KS_MAX;
+    len = len > KS_MAX - 1 ? KS_MAX - 1 : len < 4 ? 4 : len;
+    if (len > v->ks_len) {
+      int16_t *b = ks_buf[v - voice];
+      uint32_t i;
+      for (i = v->ks_len; i < len; i++) {
+        b[i] = b[v->ks_len - 1u];
+      }
+    }
+    v->ks_len = (uint16_t)len;
+    if (v->ks_pos >= v->ks_len) {
+      v->ks_pos = 0;
+    }
   }
   v->env_prev = v->env;
   switch (v->state) {
@@ -324,7 +341,7 @@ static void voice_ctrl(voice_t *v) {
       v->idx2 = 500;
     }
   }
-  c = p->cutoff + ((int)P.bright - 4) * 2 + ((int)v->note - 60) / 12;
+  c = p->cutoff + ((int)P.bright - 4) * (p->alg == A_SAMPLE ? 3 : 2) + ((int)v->note - 60) / 12; /* (recordings: wider) */
   v->lpa = LP_COEF[CLAMP(c, 0, 31)];
   if (v->breath > 0) {
     v->breath -= v->breath >> 5;
@@ -524,6 +541,12 @@ static void voice_on(uint8_t tag, uint8_t note, uint8_t patch, uint8_t flags, ui
   } else if (p->glide && slide_v >= 0 && voice[slide_v].patch == patch && voice[slide_v].state != V_FREE) {
     v->pitch = voice[slide_v].pitch; /* the ghost always swoops from its last note */
     v->glide_step = 1 + (v->target > v->pitch ? v->target - v->pitch : v->pitch - v->target) / 160;
+  } else if ((flags & F_PRIMARY) && (flags & F_LIVE) && P.slide && slide_from >= 0) {
+    v->pitch = slide_from; /* Slide on a struck or plucked sound: a quick scoop from the last note into this one */
+    v->glide_step = 1 + (v->target > v->pitch ? v->target - v->pitch : v->pitch - v->target) / 110;
+  }
+  if ((flags & F_PRIMARY) && (flags & F_LIVE)) {
+    slide_from = note * 64;
   }
   v->idx_env = 65536;
   v->idx2_env = 65536;
@@ -600,13 +623,23 @@ typedef struct {
   uint32_t acoef, acoef2;
   uint32_t t, age, lfsr;
   int32_t lp, lp2, lp3, vel;
+  int32_t base, bend, mod, lpd, choke; /* the knobs on drums: pitch (OCT), Slide's pew, all of it (Q16); Bright; Long */
+  uint32_t lfo, base_step;             /* Wobble's; a recording's own step */
   splay_t sp;
 } drum_t;
+static int32_t drum_lpa; /* Bright, for drums: a low-pass, this block */
+
+static int32_t semis_mul(int semis) { /* 2^(semis/12) - 1, Q16 */
+  int oct = semis >= 0 ? semis / 12 : -((-semis + 11) / 12), r = semis - oct * 12;
+  uint32_t m = SEMI_Q16[r];
+  m = oct >= 0 ? m << CLAMP(oct, 0, 3) : m >> CLAMP(-oct, 0, 3);
+  return (int32_t)m - 65536;
+}
 static drum_t drum[ND];
 static uint32_t drum_age;
 static const uint16_t HAT808_HZ[6] = {205, 304, 370, 523, 540, 800};
 
-static void drum_play(const dsnd_t *ds, int vel) {
+static void drum_play(const dsnd_t *ds, int vel, int semis, int slide) {
   drum_t *d = 0;
   uint32_t oldest = 0xFFFFFFFFu;
   int k, pitch = ds->param, type = ds->type;
@@ -623,12 +656,19 @@ static void drum_play(const dsnd_t *ds, int vel) {
   d->on = 1, d->type = (uint8_t)type, d->age = ++drum_age, d->vel = vel, d->param = (uint8_t)pitch;
   d->amp = d->amp2 = 1 << 30;
   d->acoef = d->acoef2 = SMP_COEF[16];
+  d->choke = 1 << 30;
+  d->bend = slide ? 32640 : 0; /* Slide: each hit starts a fifth up and drops (pew) */
+  d->lfo = rnd();
+  semis = CLAMP(semis, -24, 24);
   if (type & DRUM_SAMPLE) { /* a recording, up or down some semitones */
     const sample_t *s = sp_zone(type & 0x7F, 60);
-    sp_start(&d->sp, s, sp_step(s, (s->root + ds->semis) * 64));
+    d->base_step = sp_step(s, (s->root + ds->semis + semis) * 64);
+    sp_start(&d->sp, s, d->base_step);
     d->acoef = d->acoef2 = 1u << 30;
     return;
   }
+  d->base = semis_mul(semis);
+  d->mod = d->base + d->bend;
   switch (type) {
     case DRUM_KICK:
       d->inc = HZ(150 + pitch * 12), d->inc_end = HZ(46 + pitch * 2), d->pcoef = SMP_COEF[8];
@@ -736,15 +776,28 @@ static void render_drums(int32_t *mix, uint32_t n) {
       continue;
     }
     for (i = 0; i < n; i++, d->t++) {
-      int32_t s = 0, nz = (int32_t)rnd() >> 17, a = d->amp >> 15, a2 = d->amp2 >> 15, hp;
+      int32_t s = 0, nz = (int32_t)rnd() >> 17, a = d->amp >> 15, a2 = d->amp2 >> 15, hp, m;
+      if ((d->t & 15u) == 0) { /* the knobs, every 16 samples: Wobble, Slide's pew, Long */
+        int32_t wob = (sine(d->lfo) * ((int32_t)P.wobble * 1100)) >> 15;
+        d->lfo += LFO_STEP + (LFO_STEP >> 2);
+        d->bend = (int32_t)(((int64_t)d->bend * ENV_COEF[15]) >> 16);
+        d->mod = d->base + d->bend + wob;
+        if (d->type & DRUM_SAMPLE) {
+          d->sp.step = d->base_step + (uint32_t)(int32_t)(((int64_t)d->base_step * (d->bend + wob)) >> 16);
+        }
+        if (P.length < 4) { /* Long, turned down: the drums choked short */
+          d->choke = (int32_t)(((int64_t)d->choke * ENV_COEF[13 + 2 * P.length]) >> 16);
+        }
+      }
+      m = d->mod;
+#define STEP(x) ((x) + (uint32_t)(int32_t)(((int64_t)(int32_t)(x) * m) >> 16))
       if (d->type & DRUM_SAMPLE) {
         s = sp_next(&d->sp);
         if (d->sp.done) {
           d->on = 0;
           break;
         }
-        mix[i] += (s * d->vel) >> 8;
-        continue;
+        goto out;
       }
       d->lp += (nz - d->lp) >> 2; /* noise above ~5 kHz: hp */
       hp = nz - d->lp;
@@ -761,22 +814,22 @@ static void render_drums(int32_t *mix, uint32_t n) {
           if (d->type != DRUM_ZAP && d->type != DRUM_POP) {
             s += (nz * a2) >> 18; /* the beater's click, soft */
           }
-          d->ph += d->inc;
+          d->ph += STEP(d->inc);
           break;
         case DRUM_SNARE:
           d->inc = d->inc_end + (uint32_t)(((uint64_t)(d->inc - d->inc_end) * d->pcoef) >> 30);
           d->lp2 += ((nz - d->lp) - d->lp2) >> 1; /* the snares: noise from ~5 to ~9 kHz, and some lower */
           s = ((sine(d->ph) * a) >> 15) + ((d->lp2 * a2) >> 15) + ((d->lp * a2) >> 17);
-          d->ph += d->inc;
+          d->ph += STEP(d->inc);
           break;
         case DRUM_808SNARE:
           d->lp2 += ((nz - d->lp) - d->lp2) >> 1;
           s = ((sine(d->ph) * a) >> 16) + ((sine(d->ph2) * a) >> 17) + ((d->lp2 * a2) >> 15);
-          d->ph += d->inc, d->ph2 += d->inc2;
+          d->ph += STEP(d->inc), d->ph2 += STEP(d->inc2);
           break;
         case DRUM_RIM:
           s = ((sine(d->ph) * a) >> 15) + ((hp * a2) >> 15);
-          d->ph += d->inc;
+          d->ph += STEP(d->inc);
           break;
         case DRUM_CLAP:
           if (d->t == 441u || d->t == 882u) { /* three hands, then the room */
@@ -797,7 +850,7 @@ static void render_drums(int32_t *mix, uint32_t n) {
           int32_t m = 0, j;
           for (j = 0; j < 6; j++) {
             m += (d->ph6[j] >> 31) ? 2600 : -2600;
-            d->ph6[j] += HZ(HAT808_HZ[j]) * 2u;
+            d->ph6[j] += STEP(HZ(HAT808_HZ[j]) * 2u);
           }
           d->lp2 += (m - d->lp2) >> 2;
           d->lp3 += ((m - d->lp2) - d->lp3) >> 1;
@@ -816,27 +869,27 @@ static void render_drums(int32_t *mix, uint32_t n) {
           d->lp2 += (hp - d->lp2) >> 1;
           s = (d->lp2 * a) >> 15;
           s = (s * (24000 + (sine(d->ph) >> 2))) >> 15;
-          d->ph += d->inc;
+          d->ph += STEP(d->inc);
           break;
         case DRUM_COWBELL: {
           int32_t q = sine(d->ph) * 2, r = sine(d->ph2) * 2;
           q = CLAMP(q, -20000, 20000), r = CLAMP(r, -20000, 20000);
           d->lp2 += (((q + r) >> 1) - d->lp2) >> 1;
           s = (d->lp2 * ((a + a2) >> 1)) >> 15;
-          d->ph += d->inc, d->ph2 += d->inc2;
+          d->ph += STEP(d->inc), d->ph2 += STEP(d->inc2);
           break;
         }
         case DRUM_BELL:
           s = (sine(d->ph + ((uint32_t)(sine(d->ph2) * (a2 >> 6)) << 4)) * a) >> 16;
-          d->ph += d->inc, d->ph2 += d->inc2;
+          d->ph += STEP(d->inc), d->ph2 += STEP(d->inc2);
           break;
         case DRUM_POT: /* clang */
           s = (sine(d->ph + ((uint32_t)(sine(d->ph2) * (a2 >> 5)) << 4)) * a) >> 16;
-          d->ph += d->inc, d->ph2 += d->inc2;
+          d->ph += STEP(d->inc), d->ph2 += STEP(d->inc2);
           break;
         case DRUM_GLASS:
           s = ((sine(d->ph) + sine(d->ph2)) * (a >> 1)) >> 16;
-          d->ph += d->inc, d->ph2 += d->inc2;
+          d->ph += STEP(d->inc), d->ph2 += STEP(d->inc2);
           break;
         case DRUM_CRASH:
           d->lp2 += (hp - d->lp2) >> 1;
@@ -852,13 +905,13 @@ static void render_drums(int32_t *mix, uint32_t n) {
         case DRUM_CHIPTONE:
           d->inc = d->inc_end + (uint32_t)(((uint64_t)(d->inc - d->inc_end) * d->pcoef) >> 30);
           s = ((d->ph >> 31) ? 1 : -1) * ((a >> 11) << 11);
-          d->ph += d->inc;
+          d->ph += STEP(d->inc);
           break;
         case DRUM_BOING: { /* boooiiing */
           int32_t wob = (sine(d->ph2) * (a2 >> 1)) >> 15; /* +-16383, settling as a2 fades */
           uint32_t inc = d->inc_end + (uint32_t)(int32_t)(((int64_t)(int32_t)d->inc_end * wob) >> 16);
           s = (sine(d->ph) * a) >> 15;
-          d->ph += inc, d->ph2 += d->inc2;
+          d->ph += STEP(inc), d->ph2 += d->inc2;
           break;
         }
         case DRUM_WHOOSH: { /* noise through a filter sweeping up, swelling and fading */
@@ -880,15 +933,26 @@ static void render_drums(int32_t *mix, uint32_t n) {
           }
           d->inc = d->inc_end + (uint32_t)(((int64_t)((int32_t)(d->inc - d->inc_end)) * d->pcoef) >> 30);
           s = (sine(d->ph) * a) >> 16;
-          d->ph += d->inc;
+          d->ph += STEP(d->inc);
           if (d->t > 13200u) {
             d->amp = (d->amp >> 1) + (d->amp >> 2);
           }
           break;
       }
-      mix[i] += (s * d->vel) >> 8;
-      d->amp = (int32_t)(((int64_t)d->amp * d->acoef) >> 30);
-      d->amp2 = (int32_t)(((int64_t)d->amp2 * d->acoef2) >> 30);
+      if (P.length <= 4 || d->t % (uint32_t)(P.length - 3) == 0) { /* Long, turned up: they ring on */
+        d->amp = (int32_t)(((int64_t)d->amp * d->acoef) >> 30);
+        d->amp2 = (int32_t)(((int64_t)d->amp2 * d->acoef2) >> 30);
+      }
+    out:
+      s = CLAMP(s, -60000, 60000);
+      if (P.length < 4) {
+        s = (int32_t)(((int64_t)s * (d->choke >> 15)) >> 15);
+      }
+      d->lpd += (int32_t)(((int64_t)(s - d->lpd) * drum_lpa) >> 15); /* Bright: darker or brighter drums */
+      mix[i] += (d->lpd * d->vel) >> 8;
+      if (d->type & DRUM_SAMPLE) {
+        continue;
+      }
       if (d->t > 2000u && d->amp < (1 << 18) && d->amp2 < (1 << 18) && (d->type != DRUM_CLAP || d->t > 1400u) &&
           (d->type != DRUM_WHOOSH || d->t > 6000u)) {
         d->on = 0;
@@ -901,6 +965,7 @@ static void render_drums(int32_t *mix, uint32_t n) {
     }
   }
 }
+#undef STEP
 
 /* ---- effects */
 #define DL 32768u
@@ -979,7 +1044,7 @@ static void effects(const int32_t *mix, int32_t *out, uint32_t frames) {
         }
         x = crush_hold;
       } else if (magic == MAGIC_BUBBLES) { /* a resonant filter sweeping up and down: underwater */
-        int32_t f = SVF_F[8 + ((sine(wah_lfo) + 32768) * 15 >> 16)], hi;
+        int32_t f = SVF_F[4 + ((sine(wah_lfo) + 32768) * 17 >> 16)], hi; /* sweeping ~190 Hz .. 2 kHz */
         wah_lfo += 140000u;
         x = CLAMP(x, -60000, 60000);
         svf_low += (int32_t)(((int64_t)f * svf_band) >> 15);
@@ -987,7 +1052,7 @@ static void effects(const int32_t *mix, int32_t *out, uint32_t frames) {
         svf_band += (int32_t)(((int64_t)f * hi) >> 15);
         svf_band = CLAMP(svf_band, -90000, 90000);
         svf_low = CLAMP(svf_low, -90000, 90000);
-        x = svf_low + (svf_band >> 2);
+        x = svf_low + svf_band;
       }
       rl = dl_l[(dl_w - (uint32_t)dl_len) & (DL - 1u)];
       rr = dl_r[(dl_w - (uint32_t)dl_len) & (DL - 1u)];
@@ -1049,7 +1114,8 @@ static uint8_t starts; /* notes started this tick: at most a voice-full (a pile 
 /* the arpeggio: what's held, low to high */
 #define ARP_MAX 16
 static struct {
-  uint8_t note, patch, tag;
+  uint8_t note, patch, tag, kit; /* a drum: patch PATCH_DRUM, note the key */
+  int8_t semis;
 } arp_held[ARP_MAX];
 static uint8_t arp_n, arp_i;
 
@@ -1061,12 +1127,33 @@ static uint8_t drone_cur, drone_root, drone_beat;
 static struct {
   uint32_t t, len;
   uint8_t note, patch, kit;
+  int8_t semis;
 } echo_ph[ECHO_MAX];
 static uint8_t echo_n, echo_state, echo_count, echo_i;
 static uint64_t echo_held; /* the keys (tags 0..63) still down from the phrase */
 static uint32_t echo_t0, echo_last_off, echo_play_t0;
 
 static uint32_t now_tick(void) { return abs_tick ? abs_tick - 1u + (clk_acc >> 31) : 0u; }
+
+/* drums a little later: Friends on a drum friend (a flam) */
+#define DQ 8
+static struct {
+  uint32_t due;
+  uint8_t on, kit, key;
+  int8_t semis;
+} dq[DQ];
+static uint8_t preview; /* a bar of the groove with the band stopped */
+
+static void drum_later(uint8_t kit, uint8_t key, int8_t semis, uint16_t ms) {
+  int k;
+  for (k = 0; k < DQ; k++) {
+    if (!dq[k].on) {
+      dq[k].on = 1, dq[k].kit = kit, dq[k].key = key, dq[k].semis = semis;
+      dq[k].due = now_smp + (uint32_t)ms * 441u / 10u;
+      return;
+    }
+  }
+}
 
 static const dsnd_t *kit_key(int kit, int key) { return &KIT[(unsigned)kit % KIT_COUNT].key[(unsigned)key % NKEYS]; }
 
@@ -1177,6 +1264,8 @@ static void band_start(void) {
   }
   band = 1;
   S.band = 1;
+  preview = 0;
+  S.preview = 0;
   abs_tick = 0;
   clk_acc = 0;
   loop_reset_born();
@@ -1199,18 +1288,18 @@ static void fire_note(uint8_t tag, uint8_t note, uint8_t patch, uint16_t gate_ti
   vis_post(V_NOTE, note, patch, src);
 }
 
-static void fire_drum(const dsnd_t *ds, int vel, uint8_t src, uint8_t kit) {
+static void fire_drum(const dsnd_t *ds, int vel, uint8_t src, uint8_t kit, int semis) {
   if (starts >= NV) {
     return;
   }
   starts++;
-  drum_play(ds, vel);
+  drum_play(ds, vel, semis, 0);
   if (src != V_SRC_OTHER) {
     vis_post(V_DRUM, ds->cls, kit, src);
   }
 }
 
-static void arp_add(uint8_t note, uint8_t patch, uint8_t tag) {
+static void arp_add(uint8_t note, uint8_t patch, uint8_t tag, uint8_t kit, int8_t semis) {
   int i, j;
   if (arp_n >= ARP_MAX) {
     return;
@@ -1225,7 +1314,8 @@ static void arp_add(uint8_t note, uint8_t patch, uint8_t tag) {
   for (j = arp_n; j > i; j--) {
     arp_held[j] = arp_held[j - 1];
   }
-  arp_held[i].note = note, arp_held[i].patch = patch, arp_held[i].tag = tag;
+  arp_held[i].note = note, arp_held[i].patch = patch, arp_held[i].tag = tag, arp_held[i].kit = kit;
+  arp_held[i].semis = semis;
   arp_n++;
 }
 
@@ -1243,6 +1333,28 @@ static void on_tick(void) {
   uint32_t t = abs_tick;
   starts = 0;
   voices_tick();
+  if (preview && !band) { /* the preview bar: just the groove, once */
+    const groove_t *g = &GROOVE[P.drummer % DR_COUNT];
+    const kit_t *kit = &KIT[(P.band_kit < KIT_COUNT ? P.band_kit : g->kit) % KIT_COUNT];
+    uint32_t ph = t % 6u, st = t / 6u;
+    int l, odd = (int)(st & 1u);
+    if ((ph == 0 && (!odd || !g->swing)) || (g->swing && ph == g->swing && odd)) {
+      st %= g->len;
+      for (l = 0; l < g->lanes; l++) {
+        if (g->bits[l] >> st & 1u) {
+          fire_drum(&kit->role[g->role[l] % ROLE_COUNT], g->vel[l], V_SRC_OTHER, 0xFF, 0);
+        }
+      }
+    }
+    if (t % 24u == 0) {
+      S.beat = (uint8_t)(t / 24u % g->meter);
+      S.beats = g->meter;
+    }
+    if (t + 1u >= (uint32_t)g->len * 6u) {
+      preview = 0;
+      S.preview = 0;
+    }
+  }
   if (band) {
     const groove_t *g = &GROOVE[P.drummer % DR_COUNT];
     const kit_t *kit = &KIT[(P.band_kit < KIT_COUNT ? P.band_kit : g->kit) % KIT_COUNT]; /* a drum friend's, or the groove's */
@@ -1255,7 +1367,7 @@ static void on_tick(void) {
         s %= g->len;
         for (l = 0; l < g->lanes; l++) {
           if (g->bits[l] >> s & 1u) {
-            fire_drum(&kit->role[g->role[l] % ROLE_COUNT], g->vel[l], V_SRC_OTHER, 0xFF);
+            fire_drum(&kit->role[g->role[l] % ROLE_COUNT], g->vel[l], V_SRC_OTHER, 0xFF, 0);
           }
         }
       }
@@ -1272,7 +1384,7 @@ static void on_tick(void) {
         loop_ev_t *e = &L.ev[i];
         if (e->tick == pos && !e->open && t - e->born >= L.len / 2u) {
           if (e->patch == PATCH_DRUM) {
-            fire_drum(kit_key(e->len, e->note), 100, V_SRC_LOOP, e->len);
+            fire_drum(kit_key(e->len, e->note), 100, V_SRC_LOOP, e->len, (int8_t)e->pad);
           } else {
             fire_note(TAG_LOOP, e->note, e->patch, e->len ? e->len : 2, V_SRC_LOOP);
           }
@@ -1287,12 +1399,19 @@ static void on_tick(void) {
   if (P.arp && arp_n && t % 6u == 0) { /* the arpeggio: a sixteenth each, up; one note bounces octaves */
     int i = arp_i % arp_n;
     uint8_t note = arp_held[i].note;
-    if (arp_n == 1 && (arp_i & 1u)) {
-      note = (uint8_t)(note + 12);
-    }
-    fire_note(TAG_ARP, note, arp_held[i].patch, 4, V_SRC_ARP);
-    if (rec_add_at(t, note, arp_held[i].patch, 4, TAG_ARP)) { /* (at this tick: the clock has just moved on) */
-      L.ev[L.n - 1].open = 0;
+    if (arp_held[i].patch == PATCH_DRUM) { /* a held drum: a roll */
+      fire_drum(kit_key(arp_held[i].kit, note), (arp_i & 3u) ? 80 : 110, V_SRC_ARP, arp_held[i].kit, arp_held[i].semis);
+      if (rec_add_at(t, note, PATCH_DRUM, arp_held[i].kit, 0)) {
+        L.ev[L.n - 1].pad = (uint8_t)arp_held[i].semis;
+      }
+    } else {
+      if (arp_n == 1 && (arp_i & 1u)) {
+        note = (uint8_t)(note + 12);
+      }
+      fire_note(TAG_ARP, note, arp_held[i].patch, 4, V_SRC_ARP);
+      if (rec_add_at(t, note, arp_held[i].patch, 4, TAG_ARP)) { /* (at this tick: the clock has just moved on) */
+        L.ev[L.n - 1].open = 0;
+      }
     }
     arp_i++;
   }
@@ -1326,7 +1445,7 @@ static void echo_reset(void) {
   S.echo = 0;
 }
 
-static void echo_capture_on(uint8_t tag, uint8_t note, uint8_t patch, uint8_t kit) {
+static void echo_capture_on(uint8_t tag, uint8_t note, uint8_t patch, uint8_t kit, int8_t semis) {
   if (!P.echo_buddy || P.arp) {
     return;
   }
@@ -1343,6 +1462,7 @@ static void echo_capture_on(uint8_t tag, uint8_t note, uint8_t patch, uint8_t ki
     echo_ph[echo_n].note = note;
     echo_ph[echo_n].patch = patch;
     echo_ph[echo_n].kit = kit;
+    echo_ph[echo_n].semis = semis;
     echo_n++;
   }
   if (tag < 64u) {
@@ -1398,7 +1518,7 @@ static void echo_block(void) {
       uint32_t len = echo_ph[echo_i].len ? echo_ph[echo_i].len : 8820u;
       if (echo_ph[echo_i].patch == PATCH_DRUM) {
         const dsnd_t *ds = kit_key(echo_ph[echo_i].kit, echo_ph[echo_i].note);
-        drum_play(ds, 100);
+        drum_play(ds, 100, echo_ph[echo_i].semis, 0);
         vis_post(V_DRUM, ds->cls, echo_ph[echo_i].kit, V_SRC_ECHO);
       } else {
         voice_on(TAG_ECHO, echo_ph[echo_i].note, echo_ph[echo_i].patch, 0, 0, CLAMP(len, 2205u, 88200u));
@@ -1421,7 +1541,7 @@ static void command(const cmd_t *c) {
     case C_NOTE_ON: {
       uint32_t gate = c->gate_ms ? (uint32_t)c->gate_ms * 441u / 10u : 0u;
       if ((c->flags & F_LIVE) && P.arp) {
-        arp_add(c->note, c->patch, c->tag);
+        arp_add(c->note, c->patch, c->tag, 0, 0);
         if (arp_n == 1 && !band && !S.clock) {
           abs_tick = 0, clk_acc = 0, arp_i = 0;
           on_tick(); /* the first note now */
@@ -1432,7 +1552,7 @@ static void command(const cmd_t *c) {
       if (c->flags & F_LIVE) {
         rec_add(c->note, c->patch, 0, c->tag);
         if (c->flags & F_PRIMARY) {
-          echo_capture_on(c->tag, c->note, c->patch, 0);
+          echo_capture_on(c->tag, c->note, c->patch, 0, 0);
         }
       }
       break;
@@ -1447,18 +1567,41 @@ static void command(const cmd_t *c) {
         }
       }
       break;
-    case C_DRUM: { /* tag: the kit, note: the key */
+    case C_DRUM: { /* tag: the kit, note: the key, patch: semitones (signed), gate_ms: later (a flam) */
       const dsnd_t *ds = kit_key(c->tag, c->note);
-      drum_play(ds, c->vel);
+      int8_t semis = (int8_t)c->patch;
+      if (c->gate_ms) {
+        drum_later(c->tag, c->note, semis, c->gate_ms);
+        break;
+      }
+      if ((c->flags & F_LIVE) && P.arp) { /* held, it rolls */
+        arp_add(c->note, PATCH_DRUM, c->note, c->tag, semis);
+        if (arp_n == 1 && !band && !S.clock) {
+          abs_tick = 0, clk_acc = 0, arp_i = 0;
+          on_tick();
+        }
+        break;
+      }
+      drum_play(ds, c->vel, semis, (c->flags & F_LIVE) && P.slide);
       if (c->flags & F_LIVE) {
-        rec_add(c->note, PATCH_DRUM, c->tag, 0);
+        if (rec_add(c->note, PATCH_DRUM, c->tag, 0)) {
+          L.ev[L.n - 1].pad = (uint8_t)semis;
+        }
         if (P.echo_buddy) {
-          echo_capture_on(0xFF, c->note, PATCH_DRUM, c->tag);
+          echo_capture_on(0xFF, c->note, PATCH_DRUM, c->tag, semis);
           echo_capture_off(0xFF, c->note);
         }
       }
       break;
     }
+    case C_PREVIEW: /* a bar of the groove, so the speed and the drummer can be heard with the band stopped */
+      if (!band) {
+        preview = 1;
+        S.preview = 1;
+        abs_tick = 0, clk_acc = 0;
+        on_tick();
+      }
+      break;
     case C_ALL_OFF: {
       int k;
       band_stop();
@@ -1513,6 +1656,29 @@ static void command(const cmd_t *c) {
   }
 }
 
+#ifdef BB_HOST
+void synth_test_reset(uint32_t seed) { /* the host tests: the same sound from the same start, every time */
+  int i;
+  rnd_state = seed;
+  memset(voice, 0, sizeof voice);
+  memset(drum, 0, sizeof drum);
+  memset(dq, 0, sizeof dq);
+  memset(dl_l, 0, sizeof dl_l), memset(dl_r, 0, sizeof dl_r), memset(comb_buf, 0, sizeof comb_buf), memset(ap_buf, 0, sizeof ap_buf);
+  memset(comb_f, 0, sizeof comb_f);
+  for (i = 0; i < NCOMB; i++) {
+    comb_i[i] = 0;
+  }
+  ap_i[0] = ap_i[1] = 0;
+  dl_w = 0, dl_damp_l = dl_damp_r = 0, dl_len = 0;
+  space_mix = 0, crush_hold = 0, crush_n = 0, svf_low = svf_band = 0, wah_lfo = 0, tone_l = tone_r = 0;
+  lim_env = 0, lim_gain = 32768;
+  arp_n = arp_i = 0, slide_v = -1, slide_from = -1, starts = 0;
+  echo_n = echo_state = echo_i = 0, echo_held = 0;
+  clk_acc = 0, abs_tick = 0;
+  drone_cur = DRONE_OFF, drone_root = 0; /* (the drone starts again if it's on) */
+}
+#endif
+
 void synth_init(void) {
   memset(voice, 0, sizeof voice);
   memset(drum, 0, sizeof drum);
@@ -1539,8 +1705,18 @@ void synth_render(int32_t *out, uint32_t frames) {
   drone_update();
   echo_block();
   voices_block(frames);
+  drum_lpa = LP_COEF[17 + 2 * (P.bright % KNOB_STEPS)];
+  {
+    int k;
+    for (k = 0; k < DQ; k++) {
+      if (dq[k].on && (int32_t)(now_smp - dq[k].due) >= 0) {
+        dq[k].on = 0;
+        drum_play(kit_key(dq[k].kit, dq[k].key), 85, dq[k].semis, P.slide);
+      }
+    }
+  }
   /* time runs while anything needs it, including notes waiting to be let go */
-  S.clock = (uint8_t)(band || (P.arp && arp_n) || P.drone == DRONE_ROCK || gates_waiting());
+  S.clock = (uint8_t)(band || preview || (P.arp && arp_n) || P.drone == DRONE_ROCK || gates_waiting());
   memset(mix, 0, frames * sizeof mix[0]);
   while (pos < frames) {
     uint32_t n = frames - pos, inc = (uint32_t)(P.tempo ? P.tempo : 100u) * 38956u, need = 0;
