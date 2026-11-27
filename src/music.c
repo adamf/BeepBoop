@@ -16,9 +16,6 @@ const uint16_t MOOD_SCALE[MOOD_COUNT] = {
     [MOOD_ALL] = 0x0FFFu,                                            /* every note: the real piano */
 };
 
-/* the friend's register: big friends sing low, small ones high (as a tuba and a flute do) */
-const int8_t FRIEND_OCT[FR_COUNT] = {[FR_BIRD] = 1, [FR_BEAR] = -1, [FR_WHALE] = -1, [FR_DINO] = -1};
-
 static int pc_rel(int note) { return ((note - (int)P.root) % 12 + 12) % 12; }
 
 int in_scale(int note) { return (MOOD_SCALE[P.mood % MOOD_COUNT] >> pc_rel(note)) & 1; }
@@ -83,66 +80,31 @@ uint16_t pc_color(int pc) {
 
 uint16_t note_color(int note) { return pc_color(note); }
 
-/* ---- the Monkey's keys: big, low drums on the left, small, high ones on the right */
-static const uint8_t DRUM_KEYS[NKEYS][2] = {
-    /* F3  */ {DRUM_KICK, 0},     /* F#3 */ {DRUM_KICK, 6},  /* G3  */ {DRUM_KICK, 3},   /* G#3 */ {DRUM_CONGA, 0},
-    /* A3  */ {DRUM_TOM, 0},      /* A#3 */ {DRUM_CONGA, 6}, /* B3  */ {DRUM_TOM, 5},    /* C4  */ {DRUM_TOM, 10},
-    /* C#4 */ {DRUM_RIM, 0},      /* D4  */ {DRUM_SNARE, 0}, /* D#4 */ {DRUM_CLAP, 4},   /* E4  */ {DRUM_SNARE, 8},
-    /* F4  */ {DRUM_CLAP, 0},     /* F#4 */ {DRUM_HAT, 8},   /* G4  */ {DRUM_HAT, 0},    /* G#4 */ {DRUM_SHAKER, 6},
-    /* A4  */ {DRUM_HATO, 0},     /* A#4 */ {DRUM_COWBELL, 8}, /* B4 */ {DRUM_SHAKER, 0}, /* C5 */ {DRUM_TAMB, 0},
-    /* C#5 */ {DRUM_WOOD, 12},    /* D5  */ {DRUM_COWBELL, 0}, /* D#5 */ {DRUM_BELL, 0}, /* E5  */ {DRUM_WOOD, 2},
-    /* F5  */ {DRUM_WOOD, 8},     /* F#5 */ {DRUM_BELL, 7},  /* G5  */ {DRUM_CRASH, 0},
-};
-
-int drum_of_key(int k, uint8_t *pitch) {
-  k = CLAMP(k, 0, NKEYS - 1);
-  if (pitch) {
-    *pitch = DRUM_KEYS[k][1];
-  }
-  return DRUM_KEYS[k][0];
+/* ---- drum families' colours: big drums warm, small ones cool */
+uint16_t drum_color(int cls) {
+  static const uint16_t COL[DC_COUNT] = {RGB(200, 40, 50),  RGB(235, 130, 40), RGB(250, 210, 60), RGB(80, 200, 230),
+                                         RGB(120, 170, 255), RGB(110, 200, 90), RGB(200, 120, 230), RGB(255, 110, 180)};
+  return COL[(unsigned)cls % DC_COUNT];
 }
 
-uint16_t drum_color(int drum) {
-  switch (drum) {
-    case DRUM_KICK:
-      return RGB(200, 40, 50);
-    case DRUM_TOM:
-    case DRUM_CONGA:
-      return RGB(235, 130, 40);
-    case DRUM_SNARE:
-    case DRUM_RIM:
-    case DRUM_CLAP:
-      return RGB(250, 210, 60);
-    case DRUM_HAT:
-    case DRUM_HATO:
-    case DRUM_SHAKER:
-    case DRUM_TAMB:
-      return RGB(80, 200, 230);
-    case DRUM_COWBELL:
-    case DRUM_WOOD:
-      return RGB(110, 200, 90);
-    default:
-      return RGB(200, 120, 230);
-  }
-}
-
-/* ---- grooves: what Boom plays (PLAY). Written as steps, x = hit */
+/* ---- grooves: what Boom plays (PLAY), written as steps (x = hit) for the kit's roles. Each has its own kit,
+ * unless a drum friend is singing: then Boom plays theirs */
 typedef struct {
-  uint8_t len, swing, meter;
+  uint8_t len, swing, meter, kit;
   struct {
-    uint8_t drum, vel, pitch;
+    uint8_t role, vel;
     const char *steps;
   } lane[5];
 } groove_src_t;
 static const groove_src_t GROOVE_SRC[DR_COUNT] = {
-    [DR_STEADY] = {16, 0, 4, {{DRUM_KICK, 100, 3, "x...x...x...x..."}, {DRUM_HAT, 35, 0, "..x...x...x...x."}}},
-    [DR_ROCK] = {16, 0, 4, {{DRUM_KICK, 110, 3, "x.......x.x....."}, {DRUM_SNARE, 100, 0, "....x.......x..."}, {DRUM_HAT, 40, 0, "x.x.x.x.x.x.x.x."}}},
-    [DR_MARCH] = {16, 0, 4, {{DRUM_KICK, 105, 3, "x.......x......."}, {DRUM_SNARE, 90, 4, "....x.x.....x.xx"}, {DRUM_SNARE, 50, 4, "..x.......x....."}}},
-    [DR_WALTZ] = {12, 0, 3, {{DRUM_KICK, 110, 0, "x..........."}, {DRUM_RIM, 70, 0, "....x...x..."}, {DRUM_SHAKER, 35, 0, "..x...x...x."}}},
-    [DR_DISCO] = {16, 0, 4, {{DRUM_KICK, 110, 3, "x...x...x...x..."}, {DRUM_CLAP, 85, 0, "....x.......x..."}, {DRUM_HATO, 45, 0, "..x...x...x...x."}, {DRUM_HAT, 35, 0, "x...x...x...x..."}}},
-    [DR_BOSSA] = {16, 0, 4, {{DRUM_KICK, 95, 0, "x..xx..xx..xx..x"}, {DRUM_RIM, 80, 0, "x..x..x...x..x.."}, {DRUM_SHAKER, 35, 0, "xxxxxxxxxxxxxxxx"}}},
-    [DR_HIPHOP] = {16, 2, 4, {{DRUM_KICK, 115, 3, "x......x..x....."}, {DRUM_SNARE, 100, 2, "....x.......x..."}, {DRUM_HAT, 40, 0, "x.x.x.x.x.x.x.x."}}},
-    [DR_TICKTOCK] = {16, 0, 4, {{DRUM_WOOD, 85, 12, "x...x...x...x..."}, {DRUM_WOOD, 70, 4, "..x...x...x...x."}}},
+    [DR_STEADY] = {16, 0, 4, KIT_ACOUSTIC, {{ROLE_KICK, 100, "x...x...x...x..."}, {ROLE_HAT, 35, "..x...x...x...x."}}},
+    [DR_ROCK] = {16, 0, 4, KIT_ACOUSTIC, {{ROLE_KICK, 110, "x.......x.x....."}, {ROLE_SNARE, 100, "....x.......x..."}, {ROLE_HAT, 40, "x.x.x.x.x.x.x.x."}}},
+    [DR_MARCH] = {16, 0, 4, KIT_ORCHESTRA, {{ROLE_KICK, 105, "x.......x......."}, {ROLE_SNARE, 90, "....x.x.....x.xx"}, {ROLE_SNARE, 50, "..x.......x....."}}},
+    [DR_WALTZ] = {12, 0, 3, KIT_ACOUSTIC, {{ROLE_KICK, 110, "x..........."}, {ROLE_RIM, 70, "....x...x..."}, {ROLE_SHAKER, 35, "..x...x...x."}}},
+    [DR_DISCO] = {16, 0, 4, KIT_808, {{ROLE_KICK, 110, "x...x...x...x..."}, {ROLE_CLAP, 85, "....x.......x..."}, {ROLE_HATO, 45, "..x...x...x...x."}, {ROLE_HAT, 35, "x...x...x...x..."}}},
+    [DR_BOSSA] = {16, 0, 4, KIT_WORLD, {{ROLE_KICK, 95, "x..xx..xx..xx..x"}, {ROLE_RIM, 80, "x..x..x...x..x.."}, {ROLE_SHAKER, 35, "xxxxxxxxxxxxxxxx"}}},
+    [DR_HIPHOP] = {16, 2, 4, KIT_808, {{ROLE_KICK, 115, "x......x..x....."}, {ROLE_SNARE, 100, "....x.......x..."}, {ROLE_HAT, 40, "x.x.x.x.x.x.x.x."}}},
+    [DR_TICKTOCK] = {16, 0, 4, KIT_WORLD, {{ROLE_WOOD, 85, "x...x...x...x..."}, {ROLE_WOOD2, 70, "..x...x...x...x."}}},
 };
 groove_t GROOVE[DR_COUNT];
 
@@ -155,10 +117,10 @@ void music_init(void) {
     g->len = src->len;
     g->swing = src->swing;
     g->meter = src->meter;
+    g->kit = src->kit;
     for (l = 0; l < 5 && src->lane[l].steps; l++) {
-      g->drum[l] = src->lane[l].drum;
+      g->role[l] = src->lane[l].role;
       g->vel[l] = src->lane[l].vel;
-      g->pitch[l] = src->lane[l].pitch;
       for (s = 0; s < 16 && src->lane[l].steps[s]; s++) {
         if (src->lane[l].steps[s] == 'x') {
           g->bits[l] |= (uint16_t)(1u << s);

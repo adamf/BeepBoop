@@ -39,7 +39,7 @@ static const uint8_t SLEEP_MIN[] = {3, 5, 10, 20, 0};
 static const uint8_t KNOB_DEFAULT[4] = {0, 4, 2, 4}; /* wobble, bright, echo, long */
 static const uint8_t MOODS_OPEN[3] = {3, 7, 8};      /* how many moods SCL goes through, by the grown-up's choice */
 static const uint8_t MOOD_ORDER[MOOD_COUNT] = {MOOD_HAPPY, MOOD_RAINY, MOOD_SPOOKY, MOOD_SUNNY, MOOD_NIGHT, MOOD_DREAMY, MOOD_BLUES, MOOD_ALL};
-static const uint8_t GM_DRUM[DRUM_TYPES] = {36, 45, 63, 38, 37, 39, 42, 46, 70, 54, 56, 76, 81, 49};
+static const uint8_t GM_DRUM[DC_COUNT] = {36, 45, 38, 42, 70, 76, 56, 39}; /* General MIDI, by family */
 
 /* ---- saved in flash */
 typedef struct {
@@ -54,6 +54,8 @@ static save_t save POOL; /* (4 KiB: in the pool, not the 96 KiB of RAM) */
 
 static int has_loop(void) { return L.len && L.n; }
 
+static uint8_t home_glo; /* GLO went down while HOME was held */
+static uint32_t saved_sum; /* what's in flash, roughly: SAVE again writes only if it changed */
 static uint32_t hello_at; /* a friend's hello: sol, then mi (Kodaly's first interval) */
 static uint8_t hello_step = 2;
 
@@ -67,6 +69,25 @@ static void save_all(void) {
   save.loop_len = L.len;
   save.loop_n = L.n > LOOP_MAX ? LOOP_MAX : L.n;
   memcpy(save.ev, L.ev, save.loop_n * sizeof(loop_ev_t));
+  {
+    int i;
+    uint32_t sum = 2166136261u;
+    const uint8_t *b = (const uint8_t *)&save;
+    for (i = 0; i < save.loop_n; i++) { /* a note still held while recording: give it a length */
+      if (save.ev[i].patch != PATCH_DRUM && (save.ev[i].open || !save.ev[i].len)) {
+        save.ev[i].len = 4;
+      }
+      save.ev[i].open = 0;
+    }
+    for (i = 0; i < (int)sizeof save; i++) {
+      sum = (sum ^ b[i]) * 16777619u;
+    }
+    if (sum == saved_sum) {
+      G.unsaved = 0;
+      return; /* nothing new: don't wear the flash (or stall the sound) for it */
+    }
+    saved_sum = sum;
+  }
   settings_save(&save, sizeof save); /* always the whole record: settings_load wants the exact length */
   G.unsaved = 0;
 }
@@ -95,14 +116,23 @@ static void load_all(void) {
   P.root = save.root % 12, P.quantize = save.quantize % 3, P.loop_bars = save.loop_bars == 4 ? 4 : 2;
   G.gu_moods = save.gu_moods % 3, G.gu_sleep = save.gu_sleep % COUNT(SLEEP_MIN), G.gu_midi = save.gu_midi & 1;
   P.vol_cap = (uint16_t)CLAMP(save.vol_cap, 600, 4096);
-  if (save.loop_len && save.loop_n && save.loop_n <= LOOP_MAX) {
+  if (save.loop_len >= 24 && save.loop_len <= 4 * 4 * 24 && save.loop_n && save.loop_n <= LOOP_MAX) {
     int i;
     L.len = save.loop_len;
     L.n = save.loop_n;
-    memcpy(L.ev, save.ev, L.n * sizeof(loop_ev_t));
-    for (i = 0; i < L.n; i++) {
-      L.ev[i].open = 0;
-      L.ev[i].tick = (uint16_t)(L.ev[i].tick % L.len);
+    L.n = 0;
+    for (i = 0; i < save.loop_n; i++) { /* only what makes sense (flash can hold anything) */
+      loop_ev_t e = save.ev[i];
+      int drum = e.patch == PATCH_DRUM;
+      if (drum ? (e.note >= NKEYS || e.len >= KIT_COUNT) : (e.patch >= FR_COUNT || IS_DRUMS(e.patch) || e.note > 120)) {
+        continue;
+      }
+      e.open = 0;
+      e.tick = (uint16_t)(e.tick % L.len);
+      if (!drum && !e.len) {
+        e.len = 2;
+      }
+      L.ev[L.n++] = e;
     }
     cmd_send(C_LOOP_SET, 0, 0, 0, 0, 0);
   }
@@ -110,7 +140,7 @@ static void load_all(void) {
 
 /* ---- the lights */
 int key_lit(int k) {
-  if (G.friend_ == FR_MONKEY) {
+  if (IS_DRUMS(G.friend_)) {
     return 1;
   }
   return in_scale(KEY_NOTE(k));
@@ -124,7 +154,9 @@ static void leds(uint32_t now) {
       on = 0;
     }
     if ((G.game && G.game_hint) || G.idle_invite) { /* the key to find, or come and play */
-      on = k == G.invite_key ? blink : (G.game ? 0 : on);
+      if (G.invite_key >= 0) {
+        on = k == G.invite_key ? blink : (G.game ? 0 : on);
+      }
     }
     led_key(k, on);
   }
@@ -161,11 +193,11 @@ static void preview(void) { /* a knob turned: hear what it does */
     return;
   }
   preview_at = now;
-  if (G.friend_ == FR_MONKEY) {
-    cmd_send(C_DRUM, 0, DRUM_SNARE, 0, 0, 0);
+  if (IS_DRUMS(G.friend_)) {
+    cmd_send(C_DRUM, FRIEND[G.friend_].kit, 9, 0, 0, 0);
     return;
   }
-  cmd_send(C_NOTE_ON, TAG_CHIRP, (uint8_t)CLAMP(60 + (int)P.root % 12 + 12 * (G.octave + FRIEND_OCT[G.friend_]), 24, 108), G.friend_, 0, 260);
+  cmd_send(C_NOTE_ON, TAG_CHIRP, (uint8_t)CLAMP(60 + (int)P.root % 12 + 12 * (G.octave + FRIEND[G.friend_].oct), 24, 108), G.friend_, 0, 260);
 }
 
 /* ---- notes */
@@ -179,16 +211,15 @@ static void game_heard(int note);
 
 static void key_down(int k) {
   int f = G.friend_, note;
-  if (f == FR_MONKEY) {
-    uint8_t pitch;
-    int d = drum_of_key(k, &pitch);
-    cmd_send(C_DRUM, (uint8_t)k, (uint8_t)d, pitch, F_LIVE, 0);
-    scene_drum(d);
+  if (IS_DRUMS(f)) { /* a drum friend: every key a drum of their kit */
+    int cls = KIT[FRIEND[f].kit].key[k].cls;
+    cmd_send(C_DRUM, FRIEND[f].kit, (uint8_t)k, 0, F_LIVE, 0);
+    scene_drum(cls);
     G.held[k] = 1;
-    midi_out(0x99, GM_DRUM[d], 100);
+    midi_out(0x99, GM_DRUM[cls % DC_COUNT], 100);
     return;
   }
-  note = snap(KEY_NOTE(k)) + 12 * (G.octave + FRIEND_OCT[f]);
+  note = snap(KEY_NOTE(k)) + 12 * (G.octave + FRIEND[f].oct);
   note = CLAMP(note, 24, 108);
   G.held[k] = (uint8_t)note;
   cmd_send(C_NOTE_ON, (uint8_t)k, (uint8_t)note, (uint8_t)f, F_LIVE | F_PRIMARY, 0);
@@ -208,7 +239,7 @@ static void key_up(int k) {
   if (!G.held[k]) {
     return;
   }
-  if (G.friend_ == FR_MONKEY) {
+  if (IS_DRUMS(G.friend_)) {
     G.held[k] = 0;
     return;
   }
@@ -255,7 +286,7 @@ static void game_start(void) {
   G.game_pool = 2;
   G.game_wins = 0;
   G.game_target = 0;
-  if (G.friend_ == FR_MONKEY) { /* bells need notes, not drums */
+  if (IS_DRUMS(G.friend_)) { /* bells need notes, not drums */
     G.friend_ = FR_KITTY;
   }
   game_next();
@@ -524,7 +555,7 @@ static void knobs(void) {
   }
   if ((d = encoder(ENC_PRESETS))) { /* who's singing: round and round, like a carousel */
     int next = (G.friend_ + FR_COUNT + sgn(d)) % FR_COUNT;
-    if (G.game && next == FR_MONKEY) {
+    while (G.game && IS_DRUMS(next)) { /* (Find-the-note needs notes) */
       next = (next + FR_COUNT + sgn(d)) % FR_COUNT;
     }
     switch_friend(next, sgn(d));
@@ -534,7 +565,7 @@ static void knobs(void) {
     if (knob_turn(&v, sgn(d), 0, DR_COUNT - 1, CARD_DRUMMER)) {
       P.drummer = v;
       if (!S.band) {
-        cmd_send(C_DRUM, 0, GROOVE[v].drum[0], GROOVE[v].pitch[0], 0, 0);
+        cmd_send(C_DRUM, GROOVE[v].kit, 0, 0, 0, 0); /* a taste of its kit: the big drum */
       }
     }
   }
@@ -565,6 +596,9 @@ static void cycle_mood(void) {
   for (i = 0; i < open && MOOD_ORDER[i] != P.mood; i++) {
   }
   P.mood = MOOD_ORDER[(i + 1) % open];
+  if (G.game) {
+    game_next(); /* the old note may not be on the keys any more */
+  }
   scene_card(CARD_MOOD);
   chirp(1);
 }
@@ -598,7 +632,9 @@ static void press(int b) {
         G.unsaved = 1;
       }
       break;
-    case BTN_HOME:
+    case BTN_HOME: /* (on release: see loop()) */
+      break;
+    case BTN_COUNT + BTN_HOME:
       if (is_calm() && has_loop()) {
         cmd_send(C_CLEAR, 0, 0, 0, 0, 0);
         scene_sweep();
@@ -696,7 +732,7 @@ static void midi_in(void) {
   while (midi_read(&st, &d1, &d2)) {
     uint8_t type = st & 0xF0u;
     if (type == 0x90 && d2) {
-      cmd_send(C_NOTE_ON, (uint8_t)(TAG_MIDI + (d1 & 31u)), d1, G.friend_ == FR_MONKEY ? FR_KITTY : G.friend_, 0, 0);
+      cmd_send(C_NOTE_ON, (uint8_t)(TAG_MIDI + (d1 & 31u)), d1, IS_DRUMS(G.friend_) ? FR_KITTY : G.friend_, 0, 0);
       scene_note(d1, G.friend_, V_SRC_OTHER);
     } else if (type == 0x80 || type == 0x90) {
       cmd_send(C_NOTE_OFF, (uint8_t)(TAG_MIDI + (d1 & 31u)), d1, 0, 0, 0);
@@ -729,10 +765,11 @@ void loop(void) {
   int k, b;
   /* hello: the friend sings sol-mi (Kodaly's first interval), quietly, once */
   if (hello_step < 2 && (int32_t)(now - hello_at) >= 0) {
-    int note = (hello_step == 0 ? 67 + P.root % 12 : snap(64 + P.root % 12)) + 12 * (G.octave + FRIEND_OCT[G.friend_]);
-    if (G.friend_ == FR_MONKEY) { /* boom, tak */
-      cmd_send(C_DRUM, 0, hello_step == 0 ? DRUM_KICK : DRUM_SNARE, hello_step == 0 ? 3 : 0, 0, 0);
-      scene_drum(hello_step == 0 ? DRUM_KICK : DRUM_SNARE);
+    int note = (hello_step == 0 ? 67 + P.root % 12 : snap(64 + P.root % 12)) + 12 * (G.octave + FRIEND[G.friend_].oct);
+    if (IS_DRUMS(G.friend_)) { /* boom, tak: the low key, then the middle one */
+      int key = hello_step == 0 ? 0 : 9;
+      cmd_send(C_DRUM, FRIEND[G.friend_].kit, (uint8_t)key, 0, 0, 0);
+      scene_drum(KIT[FRIEND[G.friend_].kit].key[key].cls);
     } else {
       cmd_send(C_NOTE_ON, TAG_CHIRP, (uint8_t)CLAMP(note, 24, 108), G.friend_, 0, hello_step == 0 ? 220 : 320);
       scene_note(note, G.friend_, V_SRC_OTHER);
@@ -773,6 +810,16 @@ void loop(void) {
       press(b);
     }
   }
+  /* HOME acts when it's let go, unless GLO was pressed while it was down (a grown-up opening their page) */
+  if (button_pressed(BTN_HOME)) {
+    home_glo = 0;
+  }
+  if (button_held(BTN_HOME) && button_held(BTN_GLO)) {
+    home_glo = 1;
+  }
+  if (button_released(BTN_HOME) && !home_glo) {
+    press(BTN_COUNT + BTN_HOME);
+  }
   for (k = 0; k < ENC_COUNT; k++) {
     if (encoder(k)) {
       wake(now);
@@ -781,6 +828,7 @@ void loop(void) {
   }
   knobs();
   midi_in();
+  P.band_kit = IS_DRUMS(G.friend_) ? FRIEND[G.friend_].kit : 0xFFu; /* Boom borrows a drum friend's kit */
   while (vis_read(&v)) {
     switch (v.ev) {
       case V_NOTE:
@@ -788,7 +836,7 @@ void loop(void) {
         break;
       case V_DRUM:
         if (v.c == V_SRC_LOOP) {
-          scene_drum_loop(v.a);
+          scene_drum_loop(v.a, v.b);
         } else {
           scene_drum(v.a);
         }

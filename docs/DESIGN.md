@@ -37,7 +37,7 @@ each decision is in [research/](research/).
 | **OCT− / OCT+** | Bigger, lower friend / smaller, higher friend | ±2 octaves; both together resets | The friend grows or shrinks; a card with five sizes |
 | **MASTER** | Louder, softer | Volume between a whisper (never silent) and the grown-up's ceiling | A speaker with sound waves |
 | **SELECT** | Snail ... rabbit | Tempo, 70–160 BPM in 10 steps | Snail or rabbit, and a dot hopping at the tempo |
-| **PRESETS** | Who's singing | 14 friends; this knob goes round like a carousel. Held keys change costume: the same notes in the new voice. MIDI program change picks a friend too | The new friend slides in from the side you turned towards and sings hello (sol-mi) in its own voice. The card shows who was before and who's next. Every friend in the loop stands on stage as a band and sings its own notes |
+| **PRESETS** | Who's singing | 39 friends (README); this knob goes round like a carousel. Held keys change costume: the same notes in the new voice. MIDI program change picks a friend too | The new friend slides in from the side you turned towards and sings hello (sol-mi) in its own voice. The card shows who was before and who's next. Every friend in the loop stands on stage as a band and sings its own notes |
 | **ALGORITHM** | Boom the drum's hat | 8 grooves: steady, rock, march, waltz (3/4), disco, bossa, hip-hop, tick-tock | Boom in a new hat, and the groove as dots (big = kick) |
 | **KNOB1** wobble | Still ... wobbly | Vibrato depth | The friend jiggles; a wavy line |
 | **KNOB2** bright | Moon ... sun | FM brightness and the low-pass filter | Moon to sun, and a sky that brightens |
@@ -82,15 +82,26 @@ each decision is in [research/](research/).
 
 ## The sound
 
-- **12 voices** for 13 melodic friends: FM (music box, piano, marimba, violin, trumpet, tuba, growly bass with a
-  sub-octave modulator), organ (three drawbars), squarish chip, two-voice pad, flute with breath, theremin with glide,
-  Karplus-Strong plucked string. Each has an envelope and a low-pass filter. The fourteenth friend, the monkey, plays
-  the drums.
+- **12 voices** for 32 melodic friends:
+  - **Real recordings** (CC0, [SAMPLES.md](SAMPLES.md)): 4-bit IMA ADPCM at 16 or 22.05 kHz, decoded as they play.
+    Pitch comes from stepping through the recording with interpolation, and the nearest of two or three zones is used.
+    Sustained sounds loop: the loop is a whole number of periods, crossfaded, placed where the note is steady, and the
+    decoder's state is stored at the loop start.
+  - **FM:** music box; electric piano and sparkle with two modulators; tuba; a growl with the modulator an octave
+    under.
+  - **Others:** organ (three drawbars), formant voices ("aah", "ooh": a buzz through two resonances), squarish chip,
+    detuned lead, pad, theremin with glide, and Karplus-Strong guitar and banjo.
+  - Each voice has an envelope and a low-pass filter.
+- **8 drum voices** play the kits:
+  - **Recordings:** the acoustic kit, world percussion, the orchestra.
+  - **Synthesised:** the 808-style kit (long boom, two-tone snare, six-square metal hats), video-game drums (a
+    slowed-down 15-bit noise register, 4-bit loud), the kitchen (FM metal for pots and pans, beating sines for
+    glasses) and space noises (zaps, boings, pops, whooshes, bubbles).
+  - A kit gives each of the 27 keys a sound (big, low drums on the left) and each groove role one. So every groove
+    plays on every kit, and Boom borrows a drum friend's kit while that friend is singing.
 - **Switching friends is a feature, not a setting.** Parents say it's one of the joys of playing, so it's a carousel
   with a hello. Held notes change costume, and each layer of the loop keeps the friend who played it, so a loop becomes
   a band you can see.
-- **8 drum voices,** all synthesised: kick, tom, conga, snare, rim, clap, closed and open hat, shaker, tambourine,
-  cowbell, wood block, bell, crash.
 - **Effects:** a ping-pong echo in time with the tempo, robot, bubbles, space (Schroeder reverb).
 - **Master:** a gentle roll-off above about 8 kHz (small ears resonate higher), then a look-ahead limiter at the
   grown-up's ceiling. A single note peaks well under the ceiling. Mashing all 27 keys with friends, echo, space and the

@@ -4,8 +4,15 @@
 pocket synthesizer.
 
 Every key, knob and button does something you can hear *and* see at once. The keys stay where a piano has them and play
-their real pitch, but keys outside the scale go dark and borrow the nearest lit note, so there are no wrong notes. Fourteen
-friends sing with real synthesis, and switching between them is half the fun. A drum called Boom keeps the beat. Your own playing becomes a loop. A parrot
+their real pitch, but keys outside the scale go dark and borrow the nearest lit note, so there are no wrong notes.
+
+Thirty-nine friends each sing in their own sound, and switching between them is half the fun:
+
+- **Real recorded instruments:** piano, harp, marimba, xylophone, glockenspiel, vibraphone, kalimba, chimes, harpsichord,
+  violins, pizzicato, flute, clarinet, ocarina, harmonica, saxophone, trumpet, a singing wine glass.
+- **Synth voices:** music box, electric piano, guitar, banjo, tuba, organ, a choir, theremin, chiptune and more.
+- **Seven drum kits:** a real kit, world percussion, the orchestra's percussion drawer, a drum machine, video-game drums,
+  the kitchen (pots, pans, a grater, glasses) and space noises. A drum called Boom keeps the beat. Your own playing becomes a loop. A parrot
 sings your tune back to you. Nothing is canned: every note comes from the child's hands.
 
 ![A tour of BeepBoop's screens](docs/img/tour.png)
@@ -18,8 +25,8 @@ sings your tune back to you. Nothing is canned: every note comes from the child'
 | **OCT− / OCT+** | bigger friend / smaller friend | octave down / up |
 | **MASTER** | louder / softer | volume, from a whisper to the grown-up's ceiling |
 | **SELECT** | snail … rabbit | tempo 70–160 BPM |
-| **PRESETS** | who's singing | 14 friends, round and round: kitty (music box), penguin (piano), frog (marimba), bird (flute), bee (violin), lion (trumpet), bear (tuba), elephant (organ), bunny (plucked string), robot (chip), ghost (theremin), whale (pad), dino (growly bass), monkey (drums). The new friend slides in and says hello; keys you're holding change costume to the new voice; friends in the loop stand on stage as a band |
-| **ALGORITHM** | Boom's hat | 8 grooves, including a waltz in 3/4 |
+| **PRESETS** | who's singing | 39 friends, round and round (below). The new friend slides in and says hello; keys you're holding change costume to the new voice; friends in the loop stand on stage as a band |
+| **ALGORITHM** | Boom's hat | 8 grooves, including a waltz in 3/4, each on its own kit, or on a drum friend's kit while one is singing |
 | **KNOB1–4** | wobble · bright · echo · long | vibrato · tone · ping-pong echo · decay and release |
 | **PLAY** | the band | drums + loop |
 | **REC** | make a loop | record a layer (up to 4; with a 5th, the oldest falls off) |
@@ -37,6 +44,23 @@ sings your tune back to you. Nothing is canned: every note comes from the child'
 
 Lit keys show the scale. Each toggle button lights while it's on. The strip across the top of the screen shows the four
 knobs in the same order as on the panel, with how far each is turned.
+
+### The friends
+
+![All 39 friends](docs/img/friends.png)
+
+| | Friends and their sounds |
+| --- | --- |
+| Keys and mallets | kitty (music box, FM) · penguin (piano\*) · fox (electric piano, FM) · owl (harpsichord\*) · frog (marimba\*) · turtle (xylophone\*) · mouse (glockenspiel\*) · seal (vibraphone\*) · hedgehog (kalimba\*) · deer (hand chimes\*) · jellyfish (singing wine glass\*) · unicorn (sparkly bells, FM) |
+| Strings | bunny (guitar, plucked string) · giraffe (harp\*) · bee (violins\*) · spider (pizzicato\*) · horse (banjo, plucked string) |
+| Winds and brass | bird (flute\*) · duck (clarinet\*) · chick (ocarina\*) · pig (harmonica\*) · cool cat (saxophone\*) · lion (trumpet\*) · bear (tuba, FM) · elephant (organ) |
+| Voices | sheep (choir "aah") · cow (low "ooh") |
+| Synths | robot (chiptune) · ghost (theremin) · whale (soft pad) · dino (growly bass) · dragon (big lead) |
+| Drum kits | octopus (world percussion\*: congas, bongos, cajon, darbuka, claves, agogo, guiro, ...) · hippo (orchestra\*: timpani, gong, bells, ratchet, slapstick, siren, train whistle, ...) · dog (drum machine: 808-style, synthesised) · hamster (video-game drums) · raccoon (the kitchen: pots, pans, a grater, glasses, something boiling) · alien (zaps, boings, pops, whooshes, bubbles) · monkey (a real drum kit\*) |
+
+\* real recordings from Versilian Studios' public-domain (CC0) libraries, VCSL and VSCO-2-CE: 79 recordings, stored as
+4-bit ADPCM in 364 KiB of flash. Each recording has its pitch measured, and sustained sounds loop where they're steady.
+The sources are listed in [docs/SAMPLES.md](docs/SAMPLES.md), and `tools/samples.py` rebuilds them.
 
 The ideas, and the research behind them, are in [docs/DESIGN.md](docs/DESIGN.md). The research briefs are in
 [docs/research/](docs/research/): Montessori, Orff, Kodály and Gordon in `pedagogy.md`; interaction design for 3–5-year-olds
@@ -89,7 +113,9 @@ headphones. The default is 60 %. Toy standards allow 80–85 dB(A) for table-top
 src/           BeepBoop (MIT)
   main.c       the panel: keys, knobs, buttons, games, lights, the grown-up page, saving
   synth.c      the sound and the timing: voices, drums, effects, limiter, band, loop, arpeggio, echo, drone
-  music.c      scales and snapping, colours, the monkey's drums, the grooves
+  music.c      scales and snapping, colours, the grooves
+  friends.c    who's who: the 39 friends (register, kit, looks) and the 7 drum kits
+  samples.c    the recordings (generated by tools/samples.py; CC0)
   scene.c      the screen: worlds, friends, Boom, bubbles, cards, the legend, the keys
   gfx.c        shapes (integers only)
   tables.h     lookup tables (tools/gen_tables.py)
@@ -99,14 +125,14 @@ web/           the emulator, installer and rescue page (foma's)
 ```
 
 ```sh
-tests/run_tests.sh           # 1200+ checks under ASan/UBSan, then the emulator build
+tests/run_tests.sh           # 1300+ checks under ASan/UBSan, then the emulator build
 tests/run_tests.sh --shots   # also every screen (PNG) and every friend and groove (WAV) into build/shots
 ```
 
 The tests drive the real `setup()` / `loop()` / `audio()` the way a child would. They check:
 
 - every key in every mood lands in the scale
-- every friend is heard
+- every friend is heard, and every key of every drum kit
 - mashing all 27 keys with everything on stays under the volume ceiling
 - the knobs clamp
 - loops record, layer and fall off
@@ -121,7 +147,8 @@ See [foma's README](https://github.com/konsumer/foma#the-rules-of-the-chip).
 
 ## License
 
-BeepBoop's own code (`src/`, `tests/`, `tools/gen_tables.py`, `tools/ppm2png.py`, `docs/`) is MIT. The platform it builds
+BeepBoop's own code (`src/`, `tests/`, `tools/gen_tables.py`, `tools/samples.py`, `tools/ppm2png.py`, `docs/`) is
+MIT. The recordings in `src/samples.c` are CC0 (public domain). The platform it builds
 on is GPL-3.0-only, so **the firmware you build is GPL-3.0-only**. See [LICENSING.md](LICENSING.md).
 
 "M-VAVE" and "FM-1" are trademarks of their owners. This project is not made or endorsed by them.

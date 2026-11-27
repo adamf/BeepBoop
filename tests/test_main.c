@@ -212,7 +212,7 @@ static void test_switching(void) {
   sim_ms(200);
   host_turn(ENC_PRESETS, 1);
   sim_ms(50);
-  CHECK(G.friend_ == FR_FROG && G.held[9], "a held key keeps sounding through the switch");
+  CHECK(G.friend_ == FR_PENGUIN + 1 && G.held[9], "a held key keeps sounding through the switch");
   host_audio_reset();
   sim_ms(150);
   CHECK(host_audio.peak_raw > 1000, "in the new voice (%d)", host_audio.peak_raw);
@@ -222,7 +222,7 @@ static void test_switching(void) {
     host_turn(ENC_PRESETS, 1);
     sim_ms(30);
   }
-  CHECK(G.friend_ == (FR_FROG + FR_COUNT + 2) % FR_COUNT, "round and round (%d)", G.friend_);
+  CHECK(G.friend_ == (FR_PENGUIN + 1 + FR_COUNT + 2) % FR_COUNT, "round and round (%d)", G.friend_);
   /* a band: kitty records, the bear records, the monkey records: all three in the loop */
   calm();
   tap_button(BTN_HOME);
@@ -253,6 +253,120 @@ static void test_switching(void) {
   tap_button(BTN_HOME);
   G.friend_ = FR_KITTY;
 
+}
+
+/* ---- every drum friend: every key sounds, and Boom plays their kit */
+static void test_kits(void) {
+  int f, k;
+  calm();
+  for (f = FR_FIRST_DRUMS; f < FR_COUNT; f++) {
+    int quiet = 0;
+    G.friend_ = (uint8_t)f;
+    for (k = 0; k < NKEYS; k++) {
+      host_audio_reset();
+      tap_key(k, 60);
+      sim_ms(60);
+      if (host_audio.peak_raw < 400) {
+        quiet++;
+        fprintf(stderr, "  friend %d key %d: peak %d\n", f, k, host_audio.peak_raw);
+      }
+    }
+    CHECK(!quiet, "every key of drum friend %d is heard (%d quiet)", f, quiet);
+    host_audio_reset();
+    tap_button(BTN_PLAY);
+    sim_ms(2000);
+    CHECK(host_audio.peak_raw > 1500, "Boom plays drum friend %d's kit (%d)", f, host_audio.peak_raw);
+    tap_button(BTN_PLAY);
+    sim_ms(300);
+  }
+  G.friend_ = FR_KITTY;
+}
+
+/* ---- things a careful reviewer found */
+static void test_regressions(void) {
+  int i, k, stuck;
+  calm();
+  /* an arpeggio note never rings forever when the keys let go between ticks */
+  G.friend_ = FR_ELEPHANT; /* (an organ sustains: a stuck note would show) */
+  P.echo = 0;                 /* (and no echo tail to mistake for one) */
+  tap_button(BTN_ARP);
+  for (i = 0; i < 30; i++) {
+    host_key(9, 1);
+    sim_ms(10 + i * 7);
+    host_key(9, 0);
+    sim_ms(400);
+  }
+  sim_ms(600);
+  host_audio_reset();
+  sim_ms(600);
+  CHECK(host_audio.peak_raw < 50, "no arpeggio note left ringing (%d)", host_audio.peak_raw);
+  P.echo = 2;
+  tap_button(BTN_ARP);
+  /* Slide never leaves a percussive friend silent */
+  G.friend_ = FR_PENGUIN;
+  tap_button(BTN_LFO);
+  host_key(9, 1);
+  sim_ms(3000);
+  host_audio_reset();
+  host_key(14, 1);
+  sim_ms(200);
+  CHECK(host_audio.peak_raw > 1500, "Slide on a piano: the next key still plays (%d)", host_audio.peak_raw);
+  host_key(9, 0);
+  host_key(14, 0);
+  tap_button(BTN_LFO);
+  sim_ms(300);
+  /* the Echo buddy keeps answering after a flood of keys */
+  G.friend_ = FR_KITTY;
+  G.harmony = 1;
+  tap_button(BTN_SEQ);
+  host_key(26, 1);
+  sim_ms(50);
+  for (k = 0; k < 22; k++) {
+    host_key(k, 1);
+  }
+  host_key(26, 0);
+  sim_ms(20);
+  for (k = 0; k < 22; k++) {
+    host_key(k, 0);
+  }
+  sim_ms(300);
+  tap_key(14, 150);
+  stuck = 1;
+  for (i = 0; i < 300 && stuck; i++) {
+    sim_ms(10);
+    stuck = !S.echo;
+  }
+  CHECK(!stuck, "the Echo buddy still answers after a flood of keys");
+  tap_button(BTN_SEQ);
+  G.harmony = 0;
+  calm();
+  /* the grown-up gate, HOME first: the song survives */
+  tap_button(BTN_REC);
+  tap_key(9, 120);
+  sim_ms(4500);
+  calm();
+  k = L.n;
+  host_button(BTN_HOME, 1);
+  sim_ms(200);
+  host_button(BTN_GLO, 1);
+  sim_ms(3200);
+  host_button(BTN_HOME, 0);
+  host_button(BTN_GLO, 0);
+  sim_ms(50);
+  CHECK(G.grownup && L.n == k && k > 0, "HOME then GLO: the grown-up page, and the song is still there (%d of %d)", L.n, k);
+  tap_button(BTN_HOME);
+  CHECK(!G.grownup, "and back");
+  /* Find-the-note across a change of mood: a key can always play it */
+  tap_button(BTN_EDIT);
+  for (i = 0; i < 3; i++) {
+    tap_button(BTN_SEL);
+    for (k = 0; k < NKEYS && snap(KEY_NOTE(k)) % 12 != G.game_target % 12; k++) {
+    }
+    CHECK(k < NKEYS, "mood %d: the bell's note is on the keys (%d)", P.mood, G.game_target);
+  }
+  tap_button(BTN_EDIT);
+  calm();
+  tap_button(BTN_HOME);
 }
 
 /* ---- the lights show the scale */
@@ -588,6 +702,8 @@ int main(int argc, char **argv) {
   test_ceiling_follows_grownup();
   test_knobs();
   test_switching();
+  test_kits();
+  test_regressions();
   test_lights();
   test_loop();
   test_drums_loop();

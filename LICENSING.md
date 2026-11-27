@@ -8,8 +8,13 @@ BeepBoop's own work is MIT (`LICENSE`), Copyright (c) 2026 Adam Fletcher:
 - `tests/`
 - `tools/gen_tables.py` and `tools/ppm2png.py`
 - `docs/`
+- `tools/samples.py`
 - the BeepBoop changes in `platform/`, marked `BeepBoop` (the volume floor and the per-pass screen flush), which are
   offered under GPL-3.0-only like the files they're in
+
+**The recordings** in `src/samples.c` are from Versilian Studios' libraries [VCSL](https://github.com/sgossner/VCSL) and
+[VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE): CC0 1.0, public domain. The list of sources is
+[docs/SAMPLES.md](docs/SAMPLES.md). Thank you, Sam Gossner.
 
 **The firmware you build is GPL-3.0-only.** BeepBoop links with the platform below, which is GPL-3.0-only. MIT code may be
 part of a GPL work, so whoever gets a BeepBoop `.fwsc` or emulator build also gets its source under GPL-3.0

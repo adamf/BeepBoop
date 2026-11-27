@@ -80,6 +80,16 @@ void scene_friend_switch(int dir) {
   hop_until = now + 300;
 }
 
+static int friend_of_kit(int kit) {
+  int f;
+  for (f = FR_FIRST_DRUMS; f < FR_COUNT; f++) {
+    if (FRIEND[f].kit == kit) {
+      return f;
+    }
+  }
+  return FR_MONKEY;
+}
+
 static void band_update(void) {
   int i, k;
   if (band_gen == S.loop_gen) {
@@ -88,7 +98,7 @@ static void band_update(void) {
   band_gen = S.loop_gen;
   band_n = 0;
   for (i = 0; i < L.n && band_n < BAND_MAX; i++) {
-    int f = L.ev[i].patch == PATCH_DRUM ? FR_MONKEY : L.ev[i].patch;
+    int f = L.ev[i].patch == PATCH_DRUM ? friend_of_kit(L.ev[i].len) : L.ev[i].patch;
     if (f >= FR_COUNT) {
       continue;
     }
@@ -137,17 +147,17 @@ void scene_note(int note, int patch, int src) {
   hop_until = now + 160;
 }
 
-void scene_drum_loop(int drum) {
-  int k = band_find(FR_MONKEY);
+void scene_drum_loop(int cls, int kit) {
+  int k = band_find(friend_of_kit(kit));
   if (k >= 0) {
     band_sing[k] = now + 160;
-    spawn(PK_POW, band_x(k), BAND_Y - 20, 0, -1, 6, drum_color(drum), 10);
+    spawn(PK_POW, band_x(k), BAND_Y - 20, 0, -1, 6, drum_color(cls), 10);
   }
   boom_until = now + 100;
 }
 
 void scene_drum(int drum) {
-  int big = drum == DRUM_KICK || drum == DRUM_TOM || drum == DRUM_CRASH;
+  int big = drum == DC_KICK || drum == DC_TOM || drum == DC_FX;
   spawn(PK_POW, friend_x() - 30 + (int)(random32() % 60), 70 + (int)(random32() % 60), 0, -1, big ? 12 : 8,
         drum_color(drum), 14);
   hop_until = now + 140;
@@ -217,6 +227,237 @@ static void mouth(int x, int y, int r, int open, uint16_t body) {
   } else {
     fill_ellipse(x, y, w, 4, C_MOUTH); /* a smile: a crescent */
     fill_ellipse(x, y - 2, w + 1, 4, body);
+  }
+}
+
+/* everyone without a drawing of their own: a body, ears, a nose, and what makes them themselves (friends.c) */
+static void draw_critter(int f, int x, int y, int r, int open, int closed, int look) {
+  const friend_t *fr = &FRIEND[(unsigned)f % FR_COUNT];
+  uint32_t ex = fr->extra;
+  uint16_t body = fr->body, belly = fr->belly ? fr->belly : fr->body, acc = fr->accent;
+  int rx = r, ry = r, i, er = r / 5 + 2, eye_y = y - r / 4;
+  if (fr->shape == SH_WIDE) {
+    rx = r + r / 5, ry = r * 4 / 5;
+  } else if (fr->shape == SH_TALL) {
+    rx = r * 5 / 6, ry = r + r / 8;
+  } else if (fr->shape == SH_DOME) {
+    ry = r * 3 / 4, y -= r / 4;
+  }
+  /* behind */
+  if (ex & EX_SHELL) {
+    fill_ellipse(x, y + r / 3, r + r / 3, r * 3 / 4, acc);
+    for (i = -1; i <= 1; i++) {
+      fill_circle(x + i * r / 2, y + r / 4, r / 5, mix565(acc, C_INK, 60));
+    }
+  }
+  if (ex & EX_WINGS) {
+    int flap = (now / 90) & 1 ? 3 : -3;
+    fill_ellipse(x - rx - 2, y + flap, r / 3, r / 2, dim565(body, 200));
+    fill_ellipse(x + rx + 2, y - flap, r / 3, r / 2, dim565(body, 200));
+  }
+  if (ex & EX_TENTACLES) {
+    int n = fr->shape == SH_DOME ? 5 : 6;
+    for (i = 0; i < n; i++) {
+      int tx = x - rx + rx * 2 * i / (n - 1), j, px = tx, py = y + ry - 4;
+      for (j = 1; j <= 4; j++) {
+        int nx = tx + isin((int)(now / 4) + i * 50 + j * 70) * 5 / 256, ny = y + ry - 4 + j * r / 4;
+        thick_line(px, py, nx, ny, r / 6 + 2 - j / 2, fr->shape == SH_DOME ? acc : body);
+        px = nx, py = ny;
+      }
+    }
+  }
+  if (ex & EX_LEGS) {
+    for (i = 0; i < 4; i++) {
+      int ly = y - r / 3 + i * r / 4, wig = isin((int)(now / 3) + i * 90) * 3 / 256;
+      thick_line(x - rx + 4, ly, x - rx - r / 2, ly - 8 + wig, 3, acc);
+      thick_line(x - rx - r / 2, ly - 8 + wig, x - rx - r / 2 - 6, ly + 10, 3, acc);
+      thick_line(x + rx - 4, ly, x + rx + r / 2, ly - 8 - wig, 3, acc);
+      thick_line(x + rx + r / 2, ly - 8 - wig, x + rx + r / 2 + 6, ly + 10, 3, acc);
+    }
+  }
+  if (ex & EX_MANE) {
+    for (i = 0; i < 7; i++) {
+      int a = 150 + i * 40;
+      fill_circle(x + icos(a) * (r - 2) / 256, y + isin(a) * (r - 2) / 256 - r / 6, r / 4,
+                  (ex & EX_RAINBOW) ? pc_color(i * 2) : acc);
+    }
+  }
+  if (ex & EX_WOOL) {
+    for (i = 0; i < 10; i++) {
+      fill_circle(x + icos(i * 36) * r / 256, y + isin(i * 36) * r / 256, r / 3 + 1, acc);
+    }
+  }
+  if (ex & EX_SPIKES) {
+    for (i = 0; i < 9; i++) {
+      int a = 190 + i * 20, bx = x + icos(a) * (r - 4) / 256, by = y + isin(a) * (r - 4) / 256;
+      fill_tri(bx - icos(a + 90) * 6 / 256, by - isin(a + 90) * 6 / 256, bx + icos(a + 90) * 6 / 256, by + isin(a + 90) * 6 / 256,
+               x + icos(a) * (r + 10) / 256, y + isin(a) * (r + 10) / 256, acc);
+    }
+  }
+  /* ears */
+  switch (fr->ears) {
+    case EA_POINTY:
+      fill_tri(x - rx + 2, y - ry / 2, x - rx / 2, y - ry - ry / 3, x - rx / 6, y - ry + 4, body);
+      fill_tri(x + rx - 2, y - ry / 2, x + rx / 2, y - ry - ry / 3, x + rx / 6, y - ry + 4, body);
+      fill_tri(x - rx + 9, y - ry / 2, x - rx / 2, y - ry - ry / 6, x - rx / 4, y - ry + 6, acc ? acc : belly);
+      fill_tri(x + rx - 9, y - ry / 2, x + rx / 2, y - ry - ry / 6, x + rx / 4, y - ry + 6, acc ? acc : belly);
+      break;
+    case EA_ROUND:
+    case EA_SMALL: {
+      int er2 = fr->ears == EA_SMALL ? r / 5 + 1 : r / 3 + 2;
+      fill_circle(x - rx * 2 / 3, y - ry * 3 / 4, er2, body);
+      fill_circle(x + rx * 2 / 3, y - ry * 3 / 4, er2, body);
+      fill_circle(x - rx * 2 / 3, y - ry * 3 / 4, er2 / 2, belly);
+      fill_circle(x + rx * 2 / 3, y - ry * 3 / 4, er2 / 2, belly);
+      break;
+    }
+    case EA_BIG:
+      fill_circle(x - rx * 3 / 4, y - ry * 3 / 4, r / 2, body);
+      fill_circle(x + rx * 3 / 4, y - ry * 3 / 4, r / 2, body);
+      fill_circle(x - rx * 3 / 4, y - ry * 3 / 4, r / 3, acc);
+      fill_circle(x + rx * 3 / 4, y - ry * 3 / 4, r / 3, acc);
+      break;
+    case EA_FLOPPY:
+      break; /* (after the head: they hang over it) */
+    case EA_HORNS:
+      fill_tri(x - rx / 2 - 5, y - ry + 6, x - rx / 2 + 5, y - ry + 4, x - rx / 2 - 4, y - ry - 12, RGB(250, 240, 210));
+      fill_tri(x + rx / 2 - 5, y - ry + 4, x + rx / 2 + 5, y - ry + 6, x + rx / 2 + 4, y - ry - 12, RGB(250, 240, 210));
+      break;
+    case EA_ANTLERS:
+      for (i = -1; i <= 1; i += 2) {
+        int bx = x + i * rx / 2, by = y - ry + 4;
+        thick_line(bx, by, bx + i * 8, by - 18, 3, acc);
+        thick_line(bx + i * 4, by - 9, bx + i * 14, by - 12, 3, acc);
+        thick_line(bx + i * 7, by - 15, bx + i * 2, by - 24, 3, acc);
+      }
+      break;
+    case EA_TUFTS:
+      fill_tri(x - rx + 2, y - ry / 2, x - rx / 3, y - ry, x - rx - 4, y - ry - 10, body);
+      fill_tri(x + rx - 2, y - ry / 2, x + rx / 3, y - ry, x + rx + 4, y - ry - 10, body);
+      break;
+    case EA_OSSICONES:
+      for (i = -1; i <= 1; i += 2) {
+        thick_line(x + i * rx / 3, y - ry + 4, x + i * rx / 3, y - ry - 12, 4, body);
+        fill_circle(x + i * rx / 3, y - ry - 13, 4, acc);
+      }
+      break;
+  }
+  /* the head */
+  fill_ellipse(x, y, rx, ry, body);
+  if (fr->belly && fr->belly != body && !(ex & EX_WOOL)) {
+    fill_ellipse(x, y + ry / 3, rx * 2 / 3, ry / 2, belly);
+  }
+  if (fr->ears == EA_FLOPPY) {
+    fill_ellipse(x - rx + 2, y - ry / 4, r / 4, r / 2, (ex & EX_WOOL) ? body : acc);
+    fill_ellipse(x + rx - 2, y - ry / 4, r / 4, r / 2, (ex & EX_WOOL) ? body : acc);
+  }
+  if (ex & EX_SPOTS) {
+    static const int8_t SPOT[5][3] = {{-5, -4, 3}, {4, -6, 2}, {6, 2, 3}, {-7, 3, 2}, {1, -9, 2}};
+    for (i = 0; i < 5; i++) {
+      fill_circle(x + SPOT[i][0] * rx / 10, y + SPOT[i][1] * ry / 10, SPOT[i][2] * r / 14 + 1, acc);
+    }
+  }
+  if (ex & EX_MASK) {
+    fill_ellipse(x, eye_y, rx * 3 / 4, r / 5 + 2, acc);
+  }
+  if (ex & EX_CHEEKS) {
+    fill_circle(x - rx * 2 / 3, y + r / 6, r / 4, mix565(body, acc, 140));
+    fill_circle(x + rx * 2 / 3, y + r / 6, r / 4, mix565(body, acc, 140));
+  }
+  /* eyes */
+  if (ex & EX_BIGEYES) {
+    int dx = r * 2 / 5, be = r / 4 + 3;
+    if (fr->extra & EX_WINGS) { /* the owl's rings */
+      fill_circle(x - dx, eye_y, be + 3, belly);
+      fill_circle(x + dx, eye_y, be + 3, belly);
+    }
+    if (closed) {
+      crect(x - dx - be, eye_y, be * 2, 3, C_EYE);
+      crect(x + dx - be, eye_y, be * 2, 3, C_EYE);
+    } else {
+      fill_circle(x - dx, eye_y, be, f == FR_ALIEN ? C_EYE : C_WHITE);
+      fill_circle(x + dx, eye_y, be, f == FR_ALIEN ? C_EYE : C_WHITE);
+      fill_circle(x - dx + look, eye_y + 1, be / 2, f == FR_ALIEN ? C_WHITE : C_EYE);
+      fill_circle(x + dx + look, eye_y + 1, be / 2, f == FR_ALIEN ? C_WHITE : C_EYE);
+    }
+  } else {
+    eyes(x, eye_y, r, closed, look);
+  }
+  if (ex & EX_SHADES) {
+    fill_rrect(x - r * 2 / 5 - er - 2, eye_y - er, er * 2 + 4, er * 2, 3, acc);
+    fill_rrect(x + r * 2 / 5 - er - 2, eye_y - er, er * 2 + 4, er * 2, 3, acc);
+    crect(x - r * 2 / 5 + er, eye_y - 2, r * 4 / 5 - er * 2, 3, acc);
+  }
+  /* nose and mouth */
+  switch (fr->nose) {
+    case NO_SNOUT:
+      fill_ellipse(x, y + r / 8, r / 4 + 2, r / 6 + 1, acc);
+      fill_circle(x - 4, y + r / 8, 2, C_INK);
+      fill_circle(x + 4, y + r / 8, 2, C_INK);
+      mouth(x, y + r / 2, r, open, body);
+      break;
+    case NO_MUZZLE:
+      fill_ellipse(x, y + r / 3, r / 2, r / 3, belly);
+      fill_circle(x - 5, y + r / 4, 2, C_INK);
+      fill_circle(x + 5, y + r / 4, 2, C_INK);
+      mouth(x, y + r / 2, r * 3 / 4, open, belly);
+      break;
+    case NO_BILL:
+      if (open > 2) {
+        fill_ellipse(x, y + r / 6 + open / 4, r / 2, r / 6 + 1, acc);
+        fill_ellipse(x, y + r / 6 + open / 8, r / 3, open / 4 + 1, C_MOUTH);
+      }
+      fill_ellipse(x, y + r / 6, r / 2, r / 6, acc);
+      break;
+    case NO_BEAK:
+      fill_tri(x - 6, y, x + 6, y, x, y + 8 + open / 3, acc ? acc : RGB(255, 170, 40));
+      if (open > 2) {
+        fill_tri(x - 4, y + 2, x + 4, y + 2, x, y + 4 + open / 4, C_MOUTH);
+      }
+      break;
+    case NO_POINT:
+      fill_tri(x - r / 4, y, x + r / 4, y, x, y + r / 3, belly);
+      fill_circle(x, y + r / 3 - 1, 3, C_INK);
+      mouth(x, y + r / 2, r * 3 / 4, open, body);
+      break;
+    case NO_DOT:
+      fill_ellipse(x, y + r / 10, 4, 3, acc ? acc : C_INK);
+      mouth(x, y + r / 3, r, open, belly);
+      break;
+    default:
+      mouth(x, y + r / 4, r, open, body);
+  }
+  if (ex & EX_WHISKERS) {
+    thick_line(x - r - 4, y + 2, x - r / 2, y + 4, 2, C_INK);
+    thick_line(x + r + 4, y + 2, x + r / 2, y + 4, 2, C_INK);
+    thick_line(x - r - 2, y + 9, x - r / 2, y + 7, 2, C_INK);
+    thick_line(x + r + 2, y + 9, x + r / 2, y + 7, 2, C_INK);
+  }
+  /* on top */
+  if (ex & EX_CREST) {
+    for (i = -1; i <= 1; i++) {
+      fill_tri(x + i * 5 - 3, y - ry + 3, x + i * 5 + 3, y - ry + 3, x + i * 7, y - ry - 9, acc ? acc : body);
+    }
+  }
+  if (ex & EX_ANTENNAE) {
+    int bob = isin((int)(now / 3)) * 3 / 256;
+    thick_line(x - r / 3, y - ry + 2, x - r / 2, y - ry - 14 + bob, 2, body);
+    thick_line(x + r / 3, y - ry + 2, x + r / 2, y - ry - 14 - bob, 2, body);
+    fill_circle(x - r / 2, y - ry - 15 + bob, 4, RGB(255, 220, 60));
+    fill_circle(x + r / 2, y - ry - 15 - bob, 4, RGB(255, 220, 60));
+  }
+  if (ex & EX_HORN) { /* the unicorn's */
+    fill_tri(x - 6, y - ry + 4, x + 6, y - ry + 4, x, y - ry - r * 2 / 3, acc);
+    thick_line(x - 4, y - ry - 2, x + 4, y - ry - 6, 1, RGB(255, 255, 255));
+    thick_line(x - 3, y - ry - 10, x + 3, y - ry - 14, 1, RGB(255, 255, 255));
+  }
+  if (ex & EX_PHONES) { /* the DJ's headphones */
+    for (i = 0; i <= 8; i++) {
+      int a = 180 + i * 180 / 8;
+      fill_circle(x + icos(a) * (rx + 3) / 256, y + isin(a) * (ry + 3) / 256, 3, RGB(60, 60, 70));
+    }
+    fill_rrect(x - rx - 6, y - 8, 10, 18, 4, RGB(230, 60, 80));
+    fill_rrect(x + rx - 4, y - 8, 10, 18, 4, RGB(230, 60, 80));
   }
 }
 
@@ -428,7 +669,7 @@ static void draw_friend(int f, int x, int y, int r, int open, int closed, int lo
       }
       return;
     }
-    default: { /* the Monkey: the drummer friend */
+    case FR_MONKEY: { /* the Monkey: the drummer friend */
       body = RGB(140, 90, 50), belly = RGB(235, 200, 160);
       fill_circle(x - r, y - r / 6, r / 3 + 2, body);
       fill_circle(x + r, y - r / 6, r / 3 + 2, body);
@@ -442,6 +683,8 @@ static void draw_friend(int f, int x, int y, int r, int open, int closed, int lo
       thick_line(x + r + 4, y + r / 2, x + r + 18, y - r / 3 - (open > 2 ? 0 : 6), 4, RGB(240, 220, 160));
       return;
     }
+    default:
+      draw_critter(f, x, y, r, open, closed, look);
   }
 }
 
@@ -663,8 +906,8 @@ static int is_black(int k) {
 }
 
 static uint16_t key_color(int k) {
-  if (G.friend_ == FR_MONKEY) {
-    return drum_color(drum_of_key(k, 0));
+  if (IS_DRUMS(G.friend_)) {
+    return drum_color(KIT[FRIEND[G.friend_].kit].key[k].cls);
   }
   return note_color(KEY_NOTE(k));
 }
@@ -677,7 +920,7 @@ static void draw_key(int k) {
   if (!lit) {
     uint16_t dark = black ? RGB(30, 30, 38) : RGB(62, 62, 76);
     fill_rrect(x, y, w, h, 3, dark);
-    if (G.friend_ != FR_MONKEY) { /* which bar it borrows: a dot of that colour */
+    if (!IS_DRUMS(G.friend_)) { /* which bar it borrows: a dot of that colour */
       fill_circle(x + w / 2, y + h / 2 + (black ? 0 : 4), 2, note_color(snap(KEY_NOTE(k))));
     }
   } else {
@@ -832,7 +1075,7 @@ static void draw_loop_strip(void) {
     const loop_ev_t *e = &L.ev[i];
     int x = x0 + e->tick * w / len;
     if (e->patch == PATCH_DRUM) {
-      crect(x, y + h - 4, 3, 3, drum_color(e->note));
+      crect(x, y + h - 4, 3, 3, drum_color(KIT[e->len % KIT_COUNT].key[e->note % NKEYS].cls));
     } else {
       int ny = y + h - 4 - CLAMP((e->note - 40) * (h - 6) / 50, 0, h - 6);
       crect(x, ny, CLAMP(e->len * w / len, 2, 30), 3, note_color(e->note));
@@ -966,8 +1209,9 @@ static void draw_card(void) {
       for (l = 0; l < g->lanes; l++) {
         for (s = 0; s < g->len; s++) {
           if (g->bits[l] >> s & 1u) {
-            int r = g->drum[l] == DRUM_KICK ? 4 : (g->drum[l] == DRUM_SNARE || g->drum[l] == DRUM_CLAP) ? 3 : 2;
-            fill_circle(x + 12 + s * sw + sw / 2, y + 74 + l * 8, r, drum_color(g->drum[l]));
+            int role = g->role[l], kit = P.band_kit < KIT_COUNT ? P.band_kit : g->kit;
+            int r = role == ROLE_KICK ? 4 : (role == ROLE_SNARE || role == ROLE_CLAP) ? 3 : 2;
+            fill_circle(x + 12 + s * sw + sw / 2, y + 74 + l * 8, r, drum_color(KIT[kit].role[role].cls));
           }
         }
       }
@@ -1242,7 +1486,7 @@ void scene_frame(void) {
   for (k = 0; k < NKEYS; k++) {
     h = hash_add(h, (uint32_t)G.held[k] << 1 | (uint32_t)key_lit(k));
   }
-  h = hash_add(h, P.mood), h = hash_add(h, P.root), h = hash_add(h, G.friend_ == FR_MONKEY);
+  h = hash_add(h, P.mood), h = hash_add(h, P.root), h = hash_add(h, G.friend_);
   h = hash_add(h, (uint32_t)((G.game && G.game_hint) || G.idle_invite) * (1u + (now / 500) % 2u) + (uint32_t)G.invite_key * 7u);
   if (h != keys_hash) {
     keys_hash = h;

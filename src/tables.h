@@ -50,6 +50,12 @@ static const uint32_t PITCH_FRAC[64] = {
   68933, 68996, 69058, 69120, 69183, 69245, 69308, 69370
 };
 
+/* 2^(s/12): a semitone, Q16, s = 0..11 */
+static const uint32_t SEMI_Q16[12] = {
+  65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193,
+  104032, 110218, 116772, 123715
+};
+
 /* one-pole low-pass coefficient for cutoff index 0..31 (150 Hz .. 14 kHz, log), Q15 */
 static const uint16_t LP_COEF[32] = {
   693, 801, 925, 1068, 1234, 1424, 1642, 1894,

@@ -42,6 +42,8 @@ def main():
     arr("SMP_COEF", "uint32_t", [round(math.exp(math.log(0.001) / (t * SR)) * (1 << 30)) for t in ts], 6),
     "/* 2^(f/768): a sixty-fourth of a semitone, Q16, f = 0..63 */",
     arr("PITCH_FRAC", "uint32_t", [round(2 ** (f / 768) * 65536) for f in range(64)]),
+    "/* 2^(s/12): a semitone, Q16, s = 0..11 */",
+    arr("SEMI_Q16", "uint32_t", [round(2 ** (k / 12) * 65536) for k in range(12)]),
     "/* one-pole low-pass coefficient for cutoff index 0..31 (150 Hz .. 14 kHz, log), Q15 */",
     arr(
       "LP_COEF",
