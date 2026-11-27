@@ -68,6 +68,8 @@ and toy safety limits in `kid-ux.md`; the FM-1, its SDKs and the other kids' fir
 
 ## Try it
 
+![BeepBoop in the browser emulator](docs/img/emulator.png)
+
 The browser emulator runs the same C code compiled to WebAssembly. Use your computer keys as the FM-1's keys
 (Z X C V … for the white keys, S D F … for the black ones) and drag or scroll the knobs.
 

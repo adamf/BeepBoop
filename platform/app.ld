@@ -19,6 +19,8 @@ MEMORY
 SECTIONS
 {
     .text : { KEEP(*(.text.crt0)) *(.text*) *(.rodata*) . = ALIGN(4); _etext = .; } > XIP
+    /* BeepBoop: big constant data (the recordings) in flash, but not in .text: no disassembly checks of data as code */
+    .flashdata : { . = ALIGN(4); _fd_start = .; *(.flashdata*) . = ALIGN(4); _fd_end = .; } > XIP
     .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); _rt_end = .; } > RAMTEXT AT > XIP
     _rt_load = LOADADDR(.ram_text);
     .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) . = ALIGN(4); _data_end = .; } > RAM AT > XIP

@@ -223,10 +223,11 @@ def build_app(cfg):
     tc("ld", "--gc-sections", "-e", "_start", "-T", PLAT / "app.ld", *objs, "-o", elf)
   except BuildError as e:
     raise BuildError(explain_link(str(e))) from None
-  for sect in ("text.bin", "data.bin", "ramtext.bin"):
+  for sect in ("text.bin", "flashdata.bin", "data.bin", "ramtext.bin"):
     (FW / sect).unlink(missing_ok=True)
   *_, syms, dis, rt = tc_all(
     ("objcopy", "-O", "binary", "-j", ".text", elf, FW / "text.bin"),
+    ("objcopy", "-O", "binary", "-j", ".flashdata", elf, FW / "flashdata.bin"),
     ("objcopy", "-O", "binary", "-j", ".data", elf, FW / "data.bin"),
     ("objcopy", "-O", "binary", "-j", ".ram_text", elf, FW / "ramtext.bin"),
     ("objdump", "-t", elf),
@@ -239,8 +240,9 @@ def build_app(cfg):
     return int(re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M).group(1), 16)
 
   img = bytearray((FW / "text.bin").read_bytes())
-  # .ram_text and .data follow .text at their load addresses; crt0 copies them by words
-  for sect, lname in (("ramtext.bin", "_rt_load"), ("data.bin", "_data_load")):
+  # .flashdata (BeepBoop: constant data kept out of .text), .ram_text and .data follow .text at their load addresses;
+  # crt0 copies the last two by words
+  for sect, lname in (("flashdata.bin", "_fd_start"), ("ramtext.bin", "_rt_load"), ("data.bin", "_data_load")):
     load = symv(lname)
     if load % 4:
       raise BuildError(f"{lname} {load:#x} is not word aligned")

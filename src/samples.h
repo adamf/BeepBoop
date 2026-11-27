@@ -4,6 +4,13 @@
 #define BB_SAMPLES_H
 #include <stdint.h>
 
+/* on the FM-1 the recordings live in their own flash section (platform/app.ld), not among the code */
+#if defined(__wasm__) || defined(BB_HOST)
+#define FLASHDATA
+#else
+#define FLASHDATA __attribute__((section(".flashdata")))
+#endif
+
 typedef struct {
   uint32_t offset;           /* bytes into SAMPLE_WORDS */
   uint32_t len;              /* samples */
