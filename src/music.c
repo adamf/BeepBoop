@@ -17,7 +17,7 @@ const uint16_t MOOD_SCALE[MOOD_COUNT] = {
 };
 
 /* the friend's register: big friends sing low, small ones high (as a tuba and a flute do) */
-const int8_t FRIEND_OCT[FR_COUNT] = {[FR_BIRD] = 1, [FR_BEAR] = -1, [FR_WHALE] = -1};
+const int8_t FRIEND_OCT[FR_COUNT] = {[FR_BIRD] = 1, [FR_BEAR] = -1, [FR_WHALE] = -1, [FR_DINO] = -1};
 
 static int pc_rel(int note) { return ((note - (int)P.root) % 12 + 12) % 12; }
 

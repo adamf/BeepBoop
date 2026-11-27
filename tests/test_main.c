@@ -198,6 +198,63 @@ static void test_knobs(void) {
   CHECK(G.friend_ == FR_KITTY, "and forward again");
 }
 
+/* ---- switching friends: a hello, a costume change, a band */
+static void test_switching(void) {
+  int f, distinct = 0, seen[FR_COUNT] = {0}, i;
+  calm();
+  G.friend_ = FR_KITTY;
+  host_audio_reset();
+  host_turn(ENC_PRESETS, 1);
+  sim_ms(700);
+  CHECK(G.friend_ == FR_PENGUIN, "PRESETS: the next friend (%d)", G.friend_);
+  CHECK(host_audio.peak_raw > 1000, "the new friend says hello (%d)", host_audio.peak_raw);
+  host_key(9, 1); /* hold a note, then turn: the same note in the new voice */
+  sim_ms(200);
+  host_turn(ENC_PRESETS, 1);
+  sim_ms(50);
+  CHECK(G.friend_ == FR_FROG && G.held[9], "a held key keeps sounding through the switch");
+  host_audio_reset();
+  sim_ms(150);
+  CHECK(host_audio.peak_raw > 1000, "in the new voice (%d)", host_audio.peak_raw);
+  host_key(9, 0);
+  sim_ms(300);
+  for (f = 0; f < FR_COUNT + 2; f++) { /* all the way round, and no friend is silent */
+    host_turn(ENC_PRESETS, 1);
+    sim_ms(30);
+  }
+  CHECK(G.friend_ == (FR_FROG + FR_COUNT + 2) % FR_COUNT, "round and round (%d)", G.friend_);
+  /* a band: kitty records, the bear records, the monkey records: all three in the loop */
+  calm();
+  tap_button(BTN_HOME);
+  G.friend_ = FR_KITTY;
+  tap_button(BTN_REC);
+  tap_key(14, 150);
+  sim_ms(4300);
+
+  G.friend_ = FR_BEAR;
+  tap_button(BTN_REC);
+  tap_key(7, 300);
+  sim_ms(4300);
+  G.friend_ = FR_MONKEY;
+  tap_button(BTN_REC);
+  tap_key(0, 50);
+  sim_ms(4300);
+  for (i = 0; i < L.n; i++) {
+    int ff = L.ev[i].patch == PATCH_DRUM ? FR_MONKEY : L.ev[i].patch;
+    if (ff < FR_COUNT && !seen[ff]) {
+      seen[ff] = 1, distinct++;
+    }
+  }
+  CHECK(distinct == 3, "three friends in the loop (%d)", distinct);
+  G.friend_ = FR_LION;
+  sim_ms(1500);
+  shot("band_friends");
+  calm();
+  tap_button(BTN_HOME);
+  G.friend_ = FR_KITTY;
+
+}
+
 /* ---- the lights show the scale */
 static void test_lights(void) {
   int k;
@@ -530,6 +587,7 @@ int main(int argc, char **argv) {
   test_mash_is_safe();
   test_ceiling_follows_grownup();
   test_knobs();
+  test_switching();
   test_lights();
   test_loop();
   test_drums_loop();

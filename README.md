@@ -4,8 +4,8 @@
 pocket synthesizer.
 
 Every key, knob and button does something you can hear *and* see at once. The keys stay where a piano has them and play
-their real pitch, but keys outside the scale go dark and borrow the nearest lit note, so there are no wrong notes. Ten
-animal friends sing with real synthesis. A drum called Boom keeps the beat. Your own playing becomes a loop. A parrot
+their real pitch, but keys outside the scale go dark and borrow the nearest lit note, so there are no wrong notes. Fourteen
+friends sing with real synthesis, and switching between them is half the fun. A drum called Boom keeps the beat. Your own playing becomes a loop. A parrot
 sings your tune back to you. Nothing is canned: every note comes from the child's hands.
 
 ![A tour of BeepBoop's screens](docs/img/tour.png)
@@ -18,7 +18,7 @@ sings your tune back to you. Nothing is canned: every note comes from the child'
 | **OCT− / OCT+** | bigger friend / smaller friend | octave down / up |
 | **MASTER** | louder / softer | volume, from a whisper to the grown-up's ceiling |
 | **SELECT** | snail … rabbit | tempo 70–160 BPM |
-| **PRESETS** | who's singing | 10 friends: kitty (music box), frog (marimba), bird (flute), bear (tuba), robot (chip), ghost (theremin), whale (pad), bunny (plucked string), elephant (organ), monkey (drums) |
+| **PRESETS** | who's singing | 14 friends, round and round: kitty (music box), penguin (piano), frog (marimba), bird (flute), bee (violin), lion (trumpet), bear (tuba), elephant (organ), bunny (plucked string), robot (chip), ghost (theremin), whale (pad), dino (growly bass), monkey (drums). The new friend slides in and says hello; keys you're holding change costume to the new voice; friends in the loop stand on stage as a band |
 | **ALGORITHM** | Boom's hat | 8 grooves, including a waltz in 3/4 |
 | **KNOB1–4** | wobble · bright · echo · long | vibrato · tone · ping-pong echo · decay and release |
 | **PLAY** | the band | drums + loop |

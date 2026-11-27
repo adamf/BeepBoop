@@ -31,14 +31,18 @@ void *memcpy(void *d, const void *s, unsigned n);
 /* ---- friends: who's singing (PRESETS). Each is a character and a real synth voice */
 enum {
   FR_KITTY,    /* music box: FM bell */
+  FR_PENGUIN,  /* piano: FM, hammer bright then mellow */
   FR_FROG,     /* marimba: FM, wooden */
   FR_BIRD,     /* flute: sine, breath, vibrato (sings an octave up) */
+  FR_BEE,      /* violin: bowed (FM saw), vibrato */
+  FR_LION,     /* trumpet: FM brass, bright */
   FR_BEAR,     /* tuba: FM brass (an octave down) */
+  FR_ELEPHANT, /* organ: three drawbars */
+  FR_BUNNY,    /* plucked string: Karplus-Strong */
   FR_ROBOT,    /* chiptune: squarish */
   FR_GHOST,    /* theremin: glides, wobbles */
   FR_WHALE,    /* soft pad: two detuned voices (an octave down) */
-  FR_BUNNY,    /* plucked string: Karplus-Strong */
-  FR_ELEPHANT, /* organ: three drawbars */
+  FR_DINO,     /* growly bass: FM with the modulator an octave under (an octave down) */
   FR_MONKEY,   /* drums: every key a drum, big drums on the left */
   FR_COUNT
 };
@@ -202,6 +206,8 @@ void scene_init(void);
 void scene_frame(void);
 void scene_note(int note, int patch, int src);
 void scene_drum(int drum);
+void scene_drum_loop(int drum);
+void scene_friend_switch(int dir); /* -1 / +1: the way PRESETS turned */
 void scene_card(int what);
 void scene_bump(int what);
 void scene_poof(void);

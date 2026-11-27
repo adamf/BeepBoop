@@ -73,7 +73,11 @@ typedef struct {
 
 static const patch_t PATCH[PATCH_COUNT] = {
     [FR_KITTY] = {A_FM, 8, 300, 0, 22, 0, 25, 21, 0, 27, 0, 215, 0},       /* music box: ratio 4, glassy */
+    [FR_PENGUIN] = {A_FM, 2, 270, 18, 18, 0, 25, 15, 0, 24, 0, 230, 0},    /* piano: the hammer's brightness fades */
     [FR_FROG] = {A_FM, 7, 520, 0, 12, 0, 21, 16, 0, 26, 0, 235, 0},        /* marimba: a knock, then wood */
+    [FR_BEE] = {A_FM, 2, 300, 225, 16, 13, 22, 16, 230, 22, 12, 200, 0},   /* violin: a bow (slow-ish), vibrato */
+    [FR_LION] = {A_FM, 2, 520, 200, 14, 8, 20, 13, 220, 25, 4, 200, 0},    /* trumpet: bright brass */
+    [FR_DINO] = {A_FM, 1, 400, 150, 18, 3, 21, 13, 180, 17, 0, 240, 0},    /* growl: modulator an octave under */
     [FR_BIRD] = {A_FLUTE, 2, 0, 0, 0, 9, 20, 15, 215, 24, 10, 190, 0},      /* flute */
     [FR_BEAR] = {A_FM, 2, 360, 110, 19, 8, 20, 14, 200, 18, 0, 235, 0},    /* tuba */
     [FR_ROBOT] = {A_SQUARE, 2, 0, 0, 0, 1, 22, 10, 160, 20, 0, 175, 0},     /* chip */

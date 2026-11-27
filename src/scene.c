@@ -32,7 +32,12 @@
 #define K_LONG RGB(250, 110, 200)
 
 static uint32_t now, last_stage, card_until, bump_until, poof_until, sweep_until, saved_until, sparkle_until;
-static uint32_t hop_until, boom_until, bell_until, wake_until;
+static uint32_t hop_until, boom_until, bell_until, wake_until, switch_at;
+static int switch_dir;
+/* the band: every friend in the loop stands on stage and sings its own notes */
+#define BAND_MAX 5
+static uint8_t band_n, band_friend[BAND_MAX];
+static uint32_t band_gen = 0xFFFFFFFFu, band_sing[BAND_MAX];
 static uint8_t card, bump_card;
 static uint32_t top_hash = 1, keys_hash = 1;
 static uint8_t last_beat;
@@ -63,14 +68,65 @@ static int friend_r(void) { return 38 - 6 * G.octave; }
 
 static int pitch_y(int note) { return CLAMP(188 - (note - 40) * 130 / 56, 60, 188); }
 
+/* a new friend slides in from the side the knob turned towards */
+static int slide_in(int dist, int ms) {
+  uint32_t t = now - switch_at;
+  return t < (uint32_t)ms ? switch_dir * dist * (ms - (int)t) / ms : 0;
+}
+
+void scene_friend_switch(int dir) {
+  switch_dir = dir;
+  switch_at = now = millis();
+  hop_until = now + 300;
+}
+
+static void band_update(void) {
+  int i, k;
+  if (band_gen == S.loop_gen) {
+    return;
+  }
+  band_gen = S.loop_gen;
+  band_n = 0;
+  for (i = 0; i < L.n && band_n < BAND_MAX; i++) {
+    int f = L.ev[i].patch == PATCH_DRUM ? FR_MONKEY : L.ev[i].patch;
+    if (f >= FR_COUNT) {
+      continue;
+    }
+    for (k = 0; k < band_n && band_friend[k] != f; k++) {
+    }
+    if (k == band_n) {
+      band_sing[band_n] = 0;
+      band_friend[band_n++] = (uint8_t)f;
+    }
+  }
+}
+
+static int band_x(int i) { return 72 + i * 26; }
+#define BAND_Y (STAGE_Y + STAGE_H - 18)
+
+static int band_find(int f) {
+  int k;
+  band_update();
+  for (k = 0; k < band_n; k++) {
+    if (band_friend[k] == f) {
+      return k;
+    }
+  }
+  return -1;
+}
+
 void scene_note(int note, int patch, int src) {
   uint16_t c = note_color(note);
   if (src == V_SRC_ECHO) {
     spawn(PK_ECHO, 56, 90, 3, -1, 6, c, 70);
     return;
   }
-  if (src == V_SRC_LOOP) {
-    spawn(PK_NOTE, friend_x() - friend_r() - 6, pitch_y(note), -2, 0, 4, c, 90);
+  if (src == V_SRC_LOOP) { /* from the friend who played it, at the height of its pitch */
+    int k = band_find(patch);
+    if (k >= 0) {
+      band_sing[k] = now + 220;
+    }
+    spawn(PK_NOTE, k >= 0 ? band_x(k) : friend_x() - friend_r() - 6, pitch_y(note), -2, 0, 4, c, 90);
     return;
   }
   if (src == V_SRC_DRONE) {
@@ -79,6 +135,15 @@ void scene_note(int note, int patch, int src) {
   (void)patch;
   spawn(PK_NOTE, friend_x() - friend_r() - 6, pitch_y(note), -2, 0, src == V_SRC_ARP ? 5 : 7, c, 110);
   hop_until = now + 160;
+}
+
+void scene_drum_loop(int drum) {
+  int k = band_find(FR_MONKEY);
+  if (k >= 0) {
+    band_sing[k] = now + 160;
+    spawn(PK_POW, band_x(k), BAND_Y - 20, 0, -1, 6, drum_color(drum), 10);
+  }
+  boom_until = now + 100;
 }
 
 void scene_drum(int drum) {
@@ -287,6 +352,80 @@ static void draw_friend(int f, int x, int y, int r, int open, int closed, int lo
       eyes(x, y - r / 3, r, closed, look);
       thick_line(x, y, x + sw, y + r * 3 / 4, 10, body);
       thick_line(x + sw, y + r * 3 / 4, x + sw - 8 - open / 2, y + r - open / 2, 10, body);
+      return;
+    }
+    case FR_PENGUIN: /* the piano player: tuxedo */
+      body = RGB(40, 45, 70), belly = RGB(250, 250, 255);
+      fill_ellipse(x - r + 2, y + r / 4, r / 4, r / 2, body); /* flippers */
+      fill_ellipse(x + r - 2, y + r / 4, r / 4, r / 2, body);
+      fill_ellipse(x, y, r * 4 / 5, r, body);
+      fill_ellipse(x, y + r / 5, r / 2 + 2, r * 3 / 4, belly);
+      fill_ellipse(x - r / 3, y + r - 2, r / 4, 4, RGB(255, 160, 40));
+      fill_ellipse(x + r / 3, y + r - 2, r / 4, 4, RGB(255, 160, 40));
+      eyes(x, y - r / 3, r, closed, look);
+      fill_tri(x - 7, y - 4, x + 7, y - 4, x, y + 4 + open / 3, RGB(255, 160, 40));
+      if (open > 2) {
+        fill_tri(x - 5, y - 2, x + 5, y - 2, x, y + 1 + open / 4, C_MOUTH);
+      }
+      fill_tri(x - 6, y + r / 3, x - 6, y + r / 3 + 8, x, y + r / 3 + 4, RGB(230, 50, 70)); /* a bow tie */
+      fill_tri(x + 6, y + r / 3, x + 6, y + r / 3 + 8, x, y + r / 3 + 4, RGB(230, 50, 70));
+      return;
+    case FR_BEE: { /* the violinist: stripes, wings that buzz */
+      int dy, flap = (now / 40) & 1 ? 2 : -2;
+      body = RGB(255, 205, 40);
+      fill_ellipse(x - r / 2, y - r + flap, r / 2, r / 3, RGB(200, 235, 255));
+      fill_ellipse(x + r / 2, y - r - flap, r / 2, r / 3, RGB(200, 235, 255));
+      thick_line(x - r / 4, y - r + 4, x - r / 2, y - r - 14, 2, C_INK);
+      thick_line(x + r / 4, y - r + 4, x + r / 2, y - r - 14, 2, C_INK);
+      fill_circle(x - r / 2, y - r - 15, 3, C_INK);
+      fill_circle(x + r / 2, y - r - 15, 3, C_INK);
+      fill_circle(x, y, r, body);
+      for (dy = r / 5; dy < r; dy += r / 2) { /* stripes, inside the round body */
+        int j;
+        for (j = 0; j < r / 5; j++) {
+          int yy = dy + j, hw = isqrt(r * r - yy * yy);
+          crect(x - hw, y + yy, 2 * hw + 1, 1, C_INK);
+        }
+      }
+      eyes(x, y - r / 3, r, closed, look);
+      mouth(x, y, r, open, body);
+      return;
+    }
+    case FR_LION: { /* the trumpeter: a big mane */
+      int i;
+      body = RGB(250, 190, 70), belly = RGB(255, 230, 170);
+      for (i = 0; i < 12; i++) {
+        fill_circle(x + icos(i * 30) * (r + 2) / 256, y + isin(i * 30) * (r + 2) / 256, r / 3 + 1, RGB(200, 100, 40));
+      }
+      fill_circle(x, y, r, body);
+      fill_circle(x - r * 2 / 3, y - r * 2 / 3, r / 5 + 1, body);
+      fill_circle(x + r * 2 / 3, y - r * 2 / 3, r / 5 + 1, body);
+      fill_ellipse(x, y + r / 4, r / 2, r / 3 + 2, belly);
+      eyes(x, y - r / 4, r, closed, look);
+      fill_tri(x - 5, y + 1, x + 5, y + 1, x, y + 6, RGB(150, 70, 50));
+      mouth(x, y + r / 3, r, open, belly);
+      return;
+    }
+    case FR_DINO: { /* the growly bass: spikes, and teeth when it roars */
+      int i;
+      body = RGB(110, 200, 120), belly = RGB(200, 240, 170);
+      for (i = -2; i <= 2; i++) {
+        int sx = x + i * r / 3, sy = y - r + (i < 0 ? -i : i) * r / 8;
+        fill_tri(sx - 7, sy + 6, sx + 7, sy + 6, sx, sy - 9, RGB(240, 120, 60));
+      }
+      fill_circle(x, y, r, body);
+      fill_ellipse(x, y + r / 3, r * 2 / 3, r / 2, belly);
+      eyes(x, y - r / 3, r, closed, look);
+      fill_circle(x - 5, y + 1, 2, C_INK);
+      fill_circle(x + 5, y + 1, 2, C_INK);
+      if (open > 2) {
+        fill_ellipse(x, y + r / 3 + open / 3, r / 2, open / 3 + 2, C_MOUTH);
+        for (i = -2; i <= 2; i++) {
+          fill_tri(x + i * r / 6 - 3, y + r / 3, x + i * r / 6 + 3, y + r / 3, x + i * r / 6, y + r / 3 + 5, C_WHITE);
+        }
+      } else {
+        mouth(x, y + r / 3, r, open, belly);
+      }
       return;
     }
     default: { /* the Monkey: the drummer friend */
@@ -811,11 +950,15 @@ static void draw_card(void) {
       fill_circle(pos, cy + 22 - (hop < 0 ? -hop : hop), 7, K_SPEED);
       break;
     }
-    case CARD_FRIEND:
-      draw_friend(G.friend_, cx, cy + 6, 34, (now / 180) & 1 ? 10 : 0, 0, 0);
-      fill_tri(x + 10, cy, x + 22, cy - 10, x + 22, cy + 10, c);
-      fill_tri(x + w - 10, cy, x + w - 22, cy - 10, x + w - 22, cy + 10, c);
+    case CARD_FRIEND: { /* a carousel: who was before, who's singing, who's next */
+      int prev = (G.friend_ + FR_COUNT - 1) % FR_COUNT, next = (G.friend_ + 1) % FR_COUNT;
+      draw_friend(prev, x + 30, cy + 10, 14, 0, 1, 0);
+      draw_friend(next, x + w - 30, cy + 10, 14, 0, 1, 0);
+      fill_tri(x + 6, cy + 10, x + 13, cy + 3, x + 13, cy + 17, c);
+      fill_tri(x + w - 6, cy + 10, x + w - 13, cy + 3, x + w - 13, cy + 17, c);
+      draw_friend(G.friend_, cx + slide_in(60, 260), cy + 6, 32, (now / 180) & 1 ? 10 : 0, 0, 0);
       break;
+    }
     case CARD_DRUMMER: { /* Boom, and the groove as dots: big = kick, middle = snare, small = the rest */
       const groove_t *g = &GROOVE[P.drummer];
       int l, s, sw = (w - 24) / g->len;
@@ -979,7 +1122,7 @@ static void draw_card(void) {
 }
 
 static void draw_stage(int steps) {
-  int fx = friend_x(), fy = friend_y(), r = friend_r(), open = 0, closed = 0, look = -2;
+  int fx = friend_x() + slide_in(100, 320), fy = friend_y(), r = friend_r(), open = 0, closed = 0, look = -2;
   int i, hop = now < hop_until ? (int)(hop_until - now) / 30 : 0;
   clip_rows(STAGE_Y, STAGE_Y + STAGE_H);
   draw_world();
@@ -995,6 +1138,12 @@ static void draw_stage(int steps) {
   }
   /* Boom, bottom left: asleep until PLAY */
   draw_boom(P.drummer, 34, STAGE_Y + STAGE_H - 30, 34, S.band, now < boom_until || (S.band && now - beat_at < 120));
+  /* the band: the friends in the loop */
+  band_update();
+  for (i = 0; i < band_n && L.n; i++) {
+    int singing = now < band_sing[i];
+    draw_friend(band_friend[i], band_x(i), BAND_Y - (singing ? 4 : 0), 10, singing ? 8 : 0, !S.band, 0);
+  }
   /* the Echo buddy */
   if (P.echo_buddy) {
     draw_parrot(36, 92, S.echo && ((now / 150) & 1));

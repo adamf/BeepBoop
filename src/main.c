@@ -6,7 +6,10 @@
  *   OCT- OCT+   bigger friend (lower) / smaller friend (higher)
  *   MASTER      volume, between a whisper and the grown-up's ceiling
  *   SELECT      speed: snail .. rabbit (70..160 BPM)
- *   PRESETS     who's singing: kitty, frog, bird, bear, robot, ghost, whale, bunny, elephant, monkey (drums)
+ *   PRESETS     who's singing (round and round): kitty (music box), penguin (piano), frog (marimba), bird (flute),
+ *               bee (violin), lion (trumpet), bear (tuba), elephant (organ), bunny (plucked string), robot (chip),
+ *               ghost (theremin), whale (pad), dino (growly bass), monkey (drums). The new friend says hello; keys
+ *               still held change costume
  *   ALGORITHM   Boom the drum's groove: steady, rock, march, waltz, disco, bossa, hip-hop, tick-tock
  *   KNOB1..4    wobble (vibrato), bright (tone), echo, long (how long notes ring)
  *   PLAY        the band: Boom's groove and the loop
@@ -50,6 +53,9 @@ typedef struct {
 static save_t save POOL; /* (4 KiB: in the pool, not the 96 KiB of RAM) */
 
 static int has_loop(void) { return L.len && L.n; }
+
+static uint32_t hello_at; /* a friend's hello: sol, then mi (Kodaly's first interval) */
+static uint8_t hello_step = 2;
 
 static void save_all(void) {
   memset(&save, 0, sizeof save);
@@ -463,6 +469,31 @@ static void gu_loop(uint32_t now) {
   }
 }
 
+/* ---- a new friend: slides in and says hello in its own voice. Keys still held change costume: the same notes,
+ * the new voice */
+static void switch_friend(int f, int dir) {
+  uint8_t was[NKEYS];
+  int k, any = 0;
+  for (k = 0; k < NKEYS; k++) {
+    was[k] = G.held[k] != 0;
+    any |= was[k];
+    key_up(k);
+  }
+  G.friend_ = (uint8_t)(f % FR_COUNT);
+  scene_friend_switch(dir);
+  scene_card(CARD_FRIEND);
+  if (any) {
+    for (k = 0; k < NKEYS; k++) {
+      if (was[k]) {
+        key_down(k);
+      }
+    }
+  } else {
+    hello_step = 0;
+    hello_at = millis();
+  }
+}
+
 /* ---- the knobs */
 static int knob_turn(volatile uint8_t *v, int d, int lo, int hi, int card) {
   int n = (int)*v + d;
@@ -492,14 +523,11 @@ static void knobs(void) {
     }
   }
   if ((d = encoder(ENC_PRESETS))) { /* who's singing: round and round, like a carousel */
-    all_keys_up();
-    G.friend_ = (uint8_t)((G.friend_ + FR_COUNT + sgn(d)) % FR_COUNT);
-    if (G.game && G.friend_ == FR_MONKEY) {
-      G.friend_ = (uint8_t)((G.friend_ + FR_COUNT + sgn(d)) % FR_COUNT);
+    int next = (G.friend_ + FR_COUNT + sgn(d)) % FR_COUNT;
+    if (G.game && next == FR_MONKEY) {
+      next = (next + FR_COUNT + sgn(d)) % FR_COUNT;
     }
-    scene_card(CARD_FRIEND);
-    preview_at = 0;
-    preview();
+    switch_friend(next, sgn(d));
   }
   if ((d = encoder(ENC_ALGORITHM))) {
     uint8_t v = P.drummer;
@@ -672,14 +700,14 @@ static void midi_in(void) {
       scene_note(d1, G.friend_, V_SRC_OTHER);
     } else if (type == 0x80 || type == 0x90) {
       cmd_send(C_NOTE_OFF, (uint8_t)(TAG_MIDI + (d1 & 31u)), d1, 0, 0, 0);
+    } else if (type == 0xC0) { /* program change: a friend */
+      switch_friend(d1 % FR_COUNT, 1);
     }
   }
 }
 
 /* ================================================================== */
 
-static uint32_t hello_at;
-static uint8_t hello_step;
 
 void setup(void) {
   music_init();
@@ -692,6 +720,7 @@ void setup(void) {
   G.last_input_ms = millis();
   G.invite_key = -1;
   hello_at = millis() + 500;
+  hello_step = 0;
 }
 
 void loop(void) {
@@ -700,9 +729,12 @@ void loop(void) {
   int k, b;
   /* hello: the friend sings sol-mi (Kodaly's first interval), quietly, once */
   if (hello_step < 2 && (int32_t)(now - hello_at) >= 0) {
-    uint8_t note = hello_step == 0 ? (uint8_t)(67 + P.root % 12) : (uint8_t)snap(64 + P.root % 12);
-    if (G.friend_ != FR_MONKEY) {
-      cmd_send(C_NOTE_ON, TAG_CHIRP, note, G.friend_, 0, hello_step == 0 ? 220 : 320);
+    int note = (hello_step == 0 ? 67 + P.root % 12 : snap(64 + P.root % 12)) + 12 * (G.octave + FRIEND_OCT[G.friend_]);
+    if (G.friend_ == FR_MONKEY) { /* boom, tak */
+      cmd_send(C_DRUM, 0, hello_step == 0 ? DRUM_KICK : DRUM_SNARE, hello_step == 0 ? 3 : 0, 0, 0);
+      scene_drum(hello_step == 0 ? DRUM_KICK : DRUM_SNARE);
+    } else {
+      cmd_send(C_NOTE_ON, TAG_CHIRP, (uint8_t)CLAMP(note, 24, 108), G.friend_, 0, hello_step == 0 ? 220 : 320);
       scene_note(note, G.friend_, V_SRC_OTHER);
     }
     hello_step++;
@@ -755,7 +787,11 @@ void loop(void) {
         scene_note(v.a, v.b, v.c);
         break;
       case V_DRUM:
-        scene_drum(v.a);
+        if (v.c == V_SRC_LOOP) {
+          scene_drum_loop(v.a);
+        } else {
+          scene_drum(v.a);
+        }
         break;
       case V_REC_DONE:
         G.unsaved = 1;
