@@ -47,7 +47,7 @@ typedef struct {
   uint16_t vol_cap, loop_len, loop_n, pad2;
   loop_ev_t ev[LOOP_MAX];
 } save_t;
-static save_t save;
+static save_t save POOL; /* (4 KiB: in the pool, not the 96 KiB of RAM) */
 
 static int has_loop(void) { return L.len && L.n; }
 
