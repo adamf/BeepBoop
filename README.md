@@ -101,8 +101,10 @@ Pages, and a `v*` tag makes a release with the `.fwsc`.
 
 ## Install
 
-1. Open the built page (Pages, or `./fm1 dev`) in Chrome or Edge and use the **Install** tab, or run
-   `./fm1 flash build/web/firmware.fwsc`.
+1. Get `beepboop-0.1.fwsc` (a build, a release, or the `beepboop-fwsc` download on a GitHub Actions run), then any of:
+   - M-VAVE's own **M-UPGRADE** updater: choose the file.
+   - The built page (Pages, or `./fm1 dev`) in Chrome or Edge: the **Install** tab.
+   - `./fm1 flash beepboop-0.1.fwsc` (macOS, Linux).
 2. Your FM-1 should be on M-VAVE's V15 firmware first, as for every community firmware.
 3. **Back to stock:** the **Rescue** tab installs M-VAVE's V15, or use M-VAVE's own updater.
 4. **If it won't start:** hold **OCT−** while switching it on (the USB rescue), then install again.
